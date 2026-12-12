@@ -15,6 +15,11 @@ The following differences affect projects exchanged between the two tools.
 | C++ output | The port adds no generator-version banner of its own and can use octal escapes for character values. The ESA CDK generator excludes static operations from instance invocation. The port generates definitions for string constants on interfaces, includes the defining SMP headers and evaluates numeric built-ins used in constant expressions. |
 | AsciiDoc | Generated tables protect values containing AsciiDoc markup and preserve array start indices. Generated Mermaid class diagrams use Mermaid's tilde syntax for generic types. |
 
+The published Level 2 schedule schema imports the 2019 core namespace and
+references `DayTimeDuration`, which first appears in the 2025 core schema.
+The offline validation bundle supplies that published 2025 definition in the
+imported namespace and resolves the remaining imports locally.
+
 The editor uses the Cursiv language services. Formatting, diagnostic ranges
 and completion lists can differ, particularly in incomplete source and in
 read-only XSMP views of imported XML.

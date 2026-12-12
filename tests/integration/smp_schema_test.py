@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Validate the SMP schedules of the examples and of the starter files.
 
-The bundled schemas are the official ones, unchanged. The temporary bundle
-applies the local import adjustments needed by xmllint. The goldens are checked
-by golden_validity_test.py with the same bundle.
+The temporary bundle resolves imports locally. Level 2 imports the 2019 core
+namespace but uses DayTimeDuration from the 2025 core schema. The examples
+and goldens validate against the published definition of this type.
 """
 import argparse
 import json
@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from xml.etree import ElementTree
 
 XML_STUB = '''<?xml version="1.0"?>
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
@@ -43,6 +44,14 @@ def schema_bundles(source, destination):
     (l2 / 'Core').mkdir(exist_ok=True)
     for name in ('Elements.xsd', 'Types.xsd'):
         shutil.copyfile(l1_2020 / 'Core' / name, l2 / 'Core' / name)
+    # Schedule.xsd references the newer duration type in the older namespace.
+    duration = ElementTree.parse(source / 'l1-2025/Elements.xsd').find(
+        '{http://www.w3.org/2001/XMLSchema}simpleType[@name="DayTimeDuration"]')
+    if duration is None:
+        raise ValueError('Missing DayTimeDuration in the 2025 core schema')
+    elements = l2 / 'Core/Elements.xsd'
+    elements.write_text(elements.read_text().replace(
+        '</xsd:schema>', ElementTree.tostring(duration, encoding='unicode') + '</xsd:schema>'))
     shutil.copyfile(l1_2020 / 'xlink.xsd', l2 / 'xlink.xsd')
     (l2 / 'xml.xsd').write_text(XML_STUB)
     for path in (l2 / 'Smdl').glob('*.xsd'):
@@ -51,7 +60,6 @@ def schema_bundles(source, destination):
             ('schemaLocation="xlink.xsd"', 'schemaLocation="../xlink.xsd"'),
             ('schemaLocation="Elements.xsd"', 'schemaLocation="../Core/Elements.xsd"'),
             ('schemaLocation="Types.xsd"', 'schemaLocation="../Core/Types.xsd"'),
-            ('Elements:DayTimeDuration', 'xsd:duration'),
         ):
             contents = contents.replace(original, replacement)
         path.write_text(contents)
@@ -66,8 +74,15 @@ def check_example_schedules(args, temporary, schema):
                               ('06-mission-system', 'mission_schedule')):
         run([*args.runner, args.cli, 'generate', examples / project,
              '--workspace-root', examples, '--tool', 'smp'])
-        run([args.xmllint, '--nonet', '--noout', '--schema', schema,
-             examples / project / 'smdl-gen' / (schedule + '.smpsed')])
+        output = examples / project / 'smdl-gen' / (schedule + '.smpsed')
+        run([args.xmllint, '--nonet', '--noout', '--schema', schema, output])
+
+    invalid = temporary / 'calendar-year.smpsed'
+    invalid.write_text(re.sub(r'CycleTime="[^"]+"', 'CycleTime="P1Y"', output.read_text(), count=1))
+    result = subprocess.run([args.xmllint, '--nonet', '--noout', '--schema', schema, invalid],
+                            capture_output=True, text=True)
+    if result.returncode == 0 or 'P1Y' not in result.stderr:
+        raise AssertionError('The Level 2 schedule schema must reject a calendar year as CycleTime')
 
 
 def check_starter_files(args, temporary, schema):
