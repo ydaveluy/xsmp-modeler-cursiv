@@ -491,7 +491,7 @@ struct Reader {
     };
     for (const auto& tag : extraTags) addTag(tag);
     for (const auto* key :
-         {"Id", "Uuid", "Title", "Date", "Creator", "Version", "Category",
+         {"Uuid", "Id", "Title", "Date", "Creator", "Version", "Category",
           "Unit", "Namespace", "Location", "Platform", "Usage"}) {
       auto value = attr(node, key);
       if (value.empty()
@@ -1016,7 +1016,8 @@ struct Reader {
                 + (overrides.empty() ? line + '\n' : block(line, overrides));
       }
     }
-    return comment(node) + block(signature, body);
+    return comment(node)
+           + (body.empty() ? signature + '\n' : block(signature, body));
   }
 
   std::string componentLinks(pugi::xml_node node) {

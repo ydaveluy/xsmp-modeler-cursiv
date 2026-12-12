@@ -35,7 +35,7 @@ def main():
         refused = run('generate', latin1, success=False)
         assert refused.returncode == 2, (refused.stdout, refused.stderr)
         assert refused.stderr.strip() == (
-            f"File '{latin1 / 'smdl/Latin1.xsmpcat'}' is not valid UTF-8. "
+            f"File '{(latin1 / 'smdl/Latin1.xsmpcat').resolve()}' is not valid UTF-8. "
             'Save it as UTF-8 before running the CLI.'), refused.stderr
         assert not (latin1 / 'smdl-gen').exists()
         run('validate', 'Demo', cwd=root)

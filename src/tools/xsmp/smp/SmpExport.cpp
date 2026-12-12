@@ -20,6 +20,7 @@
 #include <xsmp/ast.hpp>
 #include <xsmp/references/QualifiedName.hpp>
 #include <xsmp/smp/SmpService.hpp>
+#include <xsmp/smp/SmpValidator.hpp>
 #include <xsmp/smp/SmpXmlText.hpp>
 #include <xsmp/solver/Solver.hpp>
 #include <xsmp/utils/FileWriter.hpp>
@@ -351,11 +352,13 @@ struct Writer {
       const auto text = dateMetadataText(*date);
       if (!text.empty()) attribute(xml, "Date", text);
     }
-    // The creators are comma-separated.
-    std::string creators;
-    for (const auto& creator : docTagRanges(node, "creator"))
-      creators += (creators.empty() ? "" : ", ") + creator.content;
-    if (!creators.empty()) attribute(xml, "Creator", creators);
+    if (docComment(node)) {
+      const auto tags = docTagRanges(node, "creator");
+      std::string creators;
+      for (std::size_t i = 0; i < tags.size(); ++i)
+        creators += (i ? ", " : "") + tags[i].content;
+      attribute(xml, "Creator", creators);
+    }
     if (const auto version = docTag(node, "version"))
       attribute(xml, "Version", *version);
   }
@@ -622,13 +625,15 @@ struct Writer {
       auto* literal = n->reference.get();
       const auto numeric =
           literal ? getValue(literal->value) : std::optional<SolverValue>{};
-      attribute(xml, "xsi:type", "Types:EnumerationValue");
-      if (numeric)
-        attribute(xml, "Value",
-                  std::to_string(static_cast<std::int64_t>(numeric->integral)));
+      if (!numeric)
+        throw std::runtime_error(
+            "Unresolved enumeration literal in SMP export: "
+            + std::string(n->reference.refText));
+      scalar(xml, "EnumerationValue",
+             std::to_string(static_cast<std::int64_t>(numeric->integral)));
       // The Literal attribute names the literal that the value of this
       // literal refers to; a plain number has none.
-      if (numeric && numeric->type == PTK::Enum && numeric->literal)
+      if (numeric->type == PTK::Enum && numeric->literal)
         attribute(xml, "Literal", numeric->literal->name);
       return;
     }
@@ -1133,21 +1138,9 @@ struct Writer {
     if (const auto* sub = as<SubInstance>(n.parent)) describe(item, *sub);
     if (!container.empty()) attribute(item, "Container", container);
 
-    // An instance without implementation takes the default component of its
-    // container.
-    const auto* implementation = n.implementation.get();
-    if (!implementation)
-      if (auto* sub = as<SubInstance>(n.parent); sub && sub->container)
-        if (auto* c = as<Container>(sub->container->reference.get());
-            c && c->defaultComponent)
-          implementation = as<Component>(c->defaultComponent->get());
-    // `Implementation` is written as a C++ name, with `::`.
-    const auto impl =
-        cppName(n.strImplementation && !n.strImplementation->empty()
-                    ? *n.strImplementation
-                : implementation ? qualifiedName(*implementation)
-                                 : std::string(n.implementation.refText));
-    if (!impl.empty()) attribute(item, "Implementation", impl);
+    const auto impl = smpImplementation(n);
+    if (!impl) throw std::runtime_error(kSmpImplementationError);
+    attribute(item, "Implementation", *impl);
 
     configurationElements(item, n.elements);
     for (auto* e : n.elements) {
@@ -1418,6 +1411,28 @@ std::pair<std::string, std::string> rootKind(const AstNode* node) {
 }
 
 }  // namespace
+
+std::optional<std::string> smpImplementation(const ModelInstance& node) {
+  const auto* type = node.implementation.get();
+  if (!type && !node.strImplementation)
+    if (const auto* sub = as<SubInstance>(node.parent); sub && sub->container)
+      if (const auto* container =
+              as<Container>(sub->container->reference.get());
+          container && container->defaultComponent)
+        type = as<Component>(container->defaultComponent->get());
+  auto name = cppName(node.strImplementation ? *node.strImplementation
+                      : type ? qualifiedName(*type)
+                             : std::string(node.implementation.refText));
+  if (name.empty()) return std::nullopt;
+  if (!isUUID(name)) {
+    constexpr std::string_view characters =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
+    for (auto at = name.find_first_not_of(characters); at != name.npos;
+         at = name.find_first_not_of(characters, at + 2))
+      if (name.compare(at, 2, "::") != 0) return std::nullopt;
+  }
+  return name;
+}
 
 // `standard`, or else the one of the project of `document`, or else 2020.
 static std::string resolvedStandard(const cursiv::Document& document,

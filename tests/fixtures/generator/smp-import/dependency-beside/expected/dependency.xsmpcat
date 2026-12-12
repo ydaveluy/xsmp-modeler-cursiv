@@ -6,8 +6,8 @@ catalogue dependency
 namespace dep
 {
     /**
-     * @id dep.struct.custom
      * @uuid 11111111-0000-4000-8000-00000000061a
+     * @id dep.struct.custom
      */
     public struct ExternalStruct
     {

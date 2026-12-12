@@ -58,7 +58,7 @@ Registry makeBuiltinRegistry(const XsmpcatCoreServices& services) {
                 .description = "Generate SMP XML artifacts from XSMP models.",
                 .deprecatedAliases = {"org.eclipse.xsmp.tool.smp"},
                 .generatedFolders = {"smdl-gen"},
-                .validations = {checks(registerSmpValidationChecks)}});
+                .validations = {registerSmpValidationChecks}});
   registry.add(
       {.id = "adoc",
        .label = "AsciiDoc",

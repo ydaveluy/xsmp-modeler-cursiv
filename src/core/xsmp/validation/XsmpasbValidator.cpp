@@ -176,10 +176,7 @@ void XsmpasbValidator::checkAssemblyInstance(
 
 void XsmpasbValidator::checkSubInstance(
     const SubInstance& node, cursiv::ValidationAcceptor& accept) const {
-  // Without a known owner type the reference has nothing to be checked against.
-  if (!node.container || node.container->unsafe
-      || !targetType(localContext(node.container)))
-    return;
+  if (!node.container || node.container->unsafe) return;
 
   const auto* container =
       cursiv::ast_cast<Container>(node.container->reference.get());
@@ -205,7 +202,6 @@ void XsmpasbValidator::checkSubInstance(
 void XsmpasbValidator::checkGlobalEventHandler(
     const GlobalEventHandler& node, cursiv::ValidationAcceptor& accept) const {
   if (node.entryPoint && !node.entryPoint->unsafe
-      && targetType(localContext(node.entryPoint))
       && !cursiv::ast_cast<EntryPoint>(node.entryPoint->reference.get()))
     accept
         .error(node,
@@ -216,8 +212,7 @@ void XsmpasbValidator::checkGlobalEventHandler(
 
 void XsmpasbValidator::checkOperationCall(
     const OperationCall& node, cursiv::ValidationAcceptor& accept) const {
-  if (node.operation && !node.operation->unsafe
-      && targetType(localContext(node.operation))) {
+  if (node.operation && !node.operation->unsafe) {
     const auto* operation =
         cursiv::ast_cast<Operation>(node.operation->reference.get());
     if (!operation)
@@ -234,9 +229,7 @@ void XsmpasbValidator::checkOperationCall(
 
 void XsmpasbValidator::checkPropertyValue(
     const PropertyValue& node, cursiv::ValidationAcceptor& accept) const {
-  if (!node.property || node.property->unsafe
-      || !targetType(localContext(node.property)))
-    return;
+  if (!node.property || node.property->unsafe) return;
   const auto* target =
       cursiv::ast_cast<Property>(node.property->reference.get());
   if (!target)

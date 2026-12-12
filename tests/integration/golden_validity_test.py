@@ -28,24 +28,12 @@ PROFILE_OF_FOLDER = {
     'xsmp-sdk': 'xsmp-sdk',
 }
 
-# What is known to be invalid, by the end of its path in the fixtures, and why. An
-# entry that turns out valid fails the test, so that these lists stay true.
+# Known C++ compilation failures, keyed by path suffix. An entry that compiles fails the test.
 NOT_COMPILABLE = {
     'expected-2025/esa-cdk/src-gen/demo/support/SupportNative.h':
         'The catalogue says that this native type is defined in its own header.',
     'expected-2025/xsmp-sdk/src-gen/demo/support/SupportNative.h':
         'The catalogue says that this native type is defined in its own header.',
-}
-
-NOT_VALID_XML = {
-    'smp/assemblies/expected-2020/smdl-gen/texts.smpasb':
-        'To show the escape, its implementation holds a control character.',
-    'smp/assemblies/expected-2025/smdl-gen/texts.smpasb':
-        'To show the escape, its implementation holds a control character.',
-    'smp/configuration-values/expected-2020/smdl-gen/runtime.smpcfg':
-        'An unresolved enumeration literal has no value to write.',
-    'smp/configuration-values/expected-2025/smdl-gen/runtime.smpcfg':
-        'An unresolved enumeration literal has no value to write.',
 }
 
 SCHEMA_OF_SUFFIX = {
@@ -163,19 +151,13 @@ def check_xml(args, fixtures, temporary):
         return job, done
 
     failures = []
-    invalid = 0
     with ThreadPoolExecutor(args.jobs) as pool:
-        for (name, document, schema), done in pool.map(run, jobs):
-            relative = document.relative_to(fixtures).as_posix()
-            if done.returncode and relative in NOT_VALID_XML:
-                invalid += 1
-                print(f'Does not follow {schema.name}: {relative}: {NOT_VALID_XML[relative]}')
-            elif done.returncode:
+        for (_, document, schema), done in pool.map(run, jobs):
+            if done.returncode:
+                relative = document.relative_to(fixtures).as_posix()
                 failures.append(f'{relative} against {schema.name}:\n  '
                                 + done.stderr[:600].replace(str(fixtures), ''))
-            elif relative in NOT_VALID_XML:
-                failures.append(f'{relative} is valid: remove it from NOT_VALID_XML')
-    print(f'XML: {len(jobs) - len(failures) - invalid} of {len(jobs)} documents follow their schema')
+    print(f'XML: {len(jobs) - len(failures)} of {len(jobs)} documents follow their schema')
     return failures
 
 

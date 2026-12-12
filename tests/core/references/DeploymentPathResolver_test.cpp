@@ -205,7 +205,7 @@ top: n.Sub {
 root: n.Root {
   subs += s: SubAsm<Idx = 7> {
     configure k7 { power = 3.0 }
-    configure s.k7 { power = 4.0 }
+    configure ./k7 { power = 4.0 }
   }
 })");
   paths.build();

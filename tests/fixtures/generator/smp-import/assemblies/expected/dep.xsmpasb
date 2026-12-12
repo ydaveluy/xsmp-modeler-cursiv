@@ -3,5 +3,3 @@
  */
 assembly ImportedAssembly
 Root: demo.Root
-{
-}

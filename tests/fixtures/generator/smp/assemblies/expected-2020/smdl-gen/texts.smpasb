@@ -3,5 +3,5 @@
   <ComponentConfiguration InstancePath="Root">
     <GlobalEventHandler EntryPointName="step" GlobalEventName="d\x03" />
   </ComponentConfiguration>
-  <Model Name="Root" Implementation="n::\x01" />
+  <Model Name="Root" Implementation="n::M" />
 </Assembly:Assembly>

@@ -6,22 +6,22 @@ catalogue dependency
 namespace dep
 {
     /**
-     * @id dep.struct.indexed
      * @uuid 11111111-0000-4000-8000-00000000061c
+     * @id dep.struct.indexed
      */
     public struct IndexedStruct
     {
     }
     /**
-     * @id dep.struct.prebuilt
      * @uuid 11111111-0000-4000-8000-00000000061d
+     * @id dep.struct.prebuilt
      */
     public struct PrebuiltStruct
     {
     }
     /**
-     * @id dep.opaque.id
      * @uuid 11111111-0000-4000-8000-00000000061e
+     * @id dep.opaque.id
      */
     public struct Actual
     {

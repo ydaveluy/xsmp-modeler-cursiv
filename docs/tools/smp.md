@@ -54,36 +54,38 @@ After a successful generation, `smdl-gen/` contains SMP XML files that correspon
 
 ## String template values and the published XSD
 
-XSMP keeps string template values as they are, such as a schedule root path:
+The published SMP Level 2 schema declares `StringArgument/@Value` as
+`Assembly:Name`. Its pattern accepts ASCII letters, digits, underscores and
+`{parameter}` placeholders. It excludes path separators such as `/` and `.`.
+The port checks this rule for string defaults in assemblies and schedules, and
+for string arguments passed to assembly instances and task executions.
+Clause 4.2.4.4 describes using a parameter for a schedule root path. The
+published schema for its serialized value is `xml/Smdl/Assembly.xsd` in the
+Level 2 bundle. [ECSS-E-ST-40-08C and accompanying schemas](https://ecss.nl/standard/ecss-e-st-40-08c-simulation-modelling-platform-level-2-5-august-2025/).
+
+For example, XSMP Modeler 2.1.0 accepts `"/System"` as the default in a
+schedule and writes it to `Value`. That XML fails validation against
+`Assembly.xsd`. Supply the component name as the parameter and put any required
+separators in the path expression that uses it.
 
 ```xsmp
-schedule <Root = "/Root"> Demo
+schedule <root: string = "System"> MissionSchedule
 ```
 
-gives this parameter in the schedule XML:
+## Model implementations
 
-```xml
-<Parameter xsi:type="Assembly:StringArgument" Name="Root" Value="/Root"/>
-```
+With the SMP tool enabled, a model instance needs an implementation that the
+Level 2 schema can represent. A quoted factory UUID is written unchanged.
+Both `"vendor.Device"` and `"vendor::Device"` produce
+`Implementation="vendor::Device"`. A container can supply a default component
+for a child. A factory name containing a control character or a template such
+as `"vendor::Device<1>"` produces a diagnostic before project generation.
 
-The published SMP Level 2 XSD, `xml/Smdl/Assembly.xsd` in
-`ECSS_SMP_L2_(31March2025).zip`, gives `StringArgument/@Value` the type
-`Assembly:Name`, with this pattern:
-
-```text
-(([a-zA-Z0-9_])|\{[a-zA-Z0-9_]*\})*
-```
-
-It takes ASCII letters, digits, `_` and `{...}` template tokens, but not `/` or
-`.`, so a validator of that XSD rejects `/Root`. Yet
-[ECSS-E-ST-40-08C](https://ecss.nl/standard/ecss-e-st-40-08c-simulation-modelling-platform-level-2-5-august-2025/),
-clauses 4.2.4.4 and 5.4.3.2b, describes a String8 template argument that gives
-the schedule root path, and such a path separates component names with `/`.
-
-The same XML type holds the string defaults of assemblies and schedules, and the
-explicit arguments of assembly instances and task executions. XSMP keeps the
-value and reports nothing for this restriction, since removing a separator would
-change the path. A tool that enforces the published XSD can reject these files.
+When the implementation is an external factory, its members can still be
+referenced explicitly with `unsafe`, for example `call unsafe reset()`. A
+checked reference requires a component declaration that supplies the member.
+Within an assembly, `configure .` configures the current instance and
+`configure Child` configures its child named `Child`.
 
 ## Characters that XML cannot hold
 

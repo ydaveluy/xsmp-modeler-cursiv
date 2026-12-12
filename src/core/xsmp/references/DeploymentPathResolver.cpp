@@ -209,11 +209,13 @@ PathResolution segmentResolution(const PathSegment* segment,
   if (auto* concrete = cursiv::ast_cast<ConcretePathNamedSegment>(segment)) {
     const auto name = concrete->reference.refText;
     target = member(owner.node, name, owner.bindings);
-    // The head of a path may also name the current instance itself. An absolute
-    // path starts there, and a relative one does when no member fits.
+    // Safe relative assembly configuration paths name children. Other paths
+    // may start with the name of the current instance.
     const auto* path = cursiv::ast_cast<Path>(segment->parent);
     const auto ownerName = expanded(nameOf(owner.node), owner.bindings);
     if (first && path && owner.node
+        && (path->absolute || path->unsafe
+            || !cursiv::ast_cast<AssemblyComponentConfiguration>(path->parent))
         && (nameOf(owner.node) == name || (ownerName && *ownerName == name))
         && (path->absolute || !target
             || (path->elements.empty() && !roleAccepts(roleOf(*path), target))))

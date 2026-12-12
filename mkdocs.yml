@@ -39,6 +39,7 @@ nav:
   - Concepts:
       - Projects, Tools and Profiles: concepts/projects-tools-profiles.md
       - Paths, Templates and Values: concepts/paths-templates-values.md
+      - Compatibility with XSMP Modeler: concepts/compatibility.md
       - Recommended Workflow: concepts/workflow.md
   - Extending:
       - Create Tools and Profiles: extending/tools-and-profiles.md

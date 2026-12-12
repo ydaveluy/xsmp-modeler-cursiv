@@ -121,6 +121,8 @@ const std::map<std::string, std::string>& documentsWithErrors() {
       "A reference document, written without the catalogue it refers to.";
   static const std::map<std::string, std::string> documents{
       {"assemblies/invocations.xsmpasb", nothingBehindTheNames},
+      {"assemblies/unknown.xsmpasb",
+       "The XML configures a root model whose implementation is missing."},
       {"catalogue-members/no_value.xsmpcat",
        "The XML has a constant without its value, and nothing is made up."},
       {"dependency-ambiguous/a/dependency.xsmpcat", ambiguous},

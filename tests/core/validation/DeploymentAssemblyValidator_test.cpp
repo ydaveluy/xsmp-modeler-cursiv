@@ -61,6 +61,38 @@ Root: demo.Root {
   EXPECT_TRUE(has(*document, "compatible with type Smp.Bool"));
 }
 
+TEST_F(DeploymentAssemblyValidatorTest,
+       ExternalFactoryMembersRequireUnsafeReferences) {
+  const auto checked = build("xsmpasb", R"(assembly Checked
+Root: "Vendor::Device" {
+  kids += Kid: "Vendor::Child"
+  call go() subscribe step -> "Boot" property flag = true
+}
+configure . {}
+configure Missing {}
+)");
+  for (const auto* message :
+       {"selected container", "selected operation", "selected entry point",
+        "selected property", "resolve to a typed Component",
+        "path segment 'Missing'"})
+    EXPECT_TRUE(has(*checked, message)) << message;
+
+  auto self = build("xsmpasb", R"(assembly Self
+Root: demo.Root { child += Kid: demo.Child }
+configure . {} configure Kid {} configure Root {}
+)");
+  ASSERT_EQ(self->diagnostics.size(), 1u);
+  EXPECT_TRUE(has(*self, "path segment 'Root' shall resolve to a child"));
+
+  clean(*build("xsmpasb", R"(assembly External
+Root: "Vendor::Device" {
+  unsafe kids += Kid: "Vendor::Child"
+  call unsafe go() subscribe unsafe step -> "Boot" property unsafe flag = true
+}
+configure unsafe . {}
+)"));
+}
+
 namespace {
 
 constexpr auto kLinkedTypes = R"(catalogue Linked namespace linked {

@@ -1,4 +1,2 @@
 assembly Templates
 Root: "vendor::Device<1>"
-{
-}

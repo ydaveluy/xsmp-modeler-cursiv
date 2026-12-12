@@ -65,6 +65,43 @@ TEST(SmpExport, AStartIndexThatTheSchemaCannotHoldIsRefused) {
                         "ECSS_SMP_2025"));
 }
 
+TEST(SmpExport, OnlyDocumentedRootsEmitCreatorMetadata) {
+  const auto write = [](std::string comment) {
+    xsmp::SmpWorld world;
+    return xsmp::exportDocument(
+        *world.parse(".xsmpasb", comment + "\nassembly A Root: \"n::Model\""));
+  };
+  EXPECT_EQ(write("").find(" Creator="), std::string::npos);
+  EXPECT_NE(write("/** An assembly. */").find(" Creator=\"\""),
+            std::string::npos);
+  EXPECT_NE(write("/** @creator Alice\n * @creator Bob */")
+                .find(" Creator=\"Alice, Bob\""),
+            std::string::npos);
+}
+
+TEST(SmpExport, UnresolvedEnumerationValuesCannotBeWritten) {
+  xsmp::SmpWorld world;
+  const auto document = world.parse(
+      ".xsmpcfg", "configuration C /Root { unsafe mode = Missing.Literal }");
+  for (const auto* standard : {"ECSS_SMP_2020", "ECSS_SMP_2025"})
+    EXPECT_THROW(xsmp::exportDocument(*document, standard), std::runtime_error);
+}
+
+TEST(SmpExport, ModelImplementationsAreFactoryNamesOrUuids) {
+  const auto write = [](std::string value) {
+    xsmp::SmpWorld world;
+    return xsmp::exportDocument(
+        *world.parse(".xsmpasb", "assembly A Root: \"" + value + "\""));
+  };
+  for (const auto* invalid : {R"(n.\x01)", "a:b", "a-b", "a/b", ""})
+    EXPECT_THROW(write(invalid), std::runtime_error) << invalid;
+  for (const auto* valid : {"n.M", "n::M"})
+    EXPECT_NE(write(valid).find("Implementation=\"n::M\""), std::string::npos);
+  const std::string uuid = "e415bb79-a9a8-43b1-aef5-6be3cc5417bc";
+  EXPECT_NE(write(uuid).find("Implementation=\"" + uuid + "\""),
+            std::string::npos);
+}
+
 // A Duration is written in its canonical form, whatever its spelling.
 TEST(SmpExport, DurationsAreWrittenInTheirCanonicalForm) {
   xsmp::SmpProject project("ECSS_SMP_2025");

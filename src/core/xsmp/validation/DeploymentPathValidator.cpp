@@ -137,15 +137,18 @@ bool checkPath(const Path* path, cursiv::ValidationAcceptor& accept) {
   }
 
   // What the path reads in is reported on its own when it does not resolve.
-  if (!patternsValid || !targetType(current)) return patternsValid;
+  const auto* assemblyConfiguration =
+      cursiv::ast_cast<AssemblyComponentConfiguration>(path->parent);
+  if (!patternsValid || !current
+      || (!assemblyConfiguration && !targetType(current)))
+    return patternsValid;
   // A field designator of a structure value starts at a field of its type.
   const auto* designatorOwner = cursiv::ast_cast<FieldValue>(path->parent);
   const auto designator =
       designatorOwner
       && cursiv::ast_cast<StructureValue>(designatorOwner->parent);
 
-  if (path->absolute
-      && cursiv::ast_cast<AssemblyComponentConfiguration>(path->parent)) {
+  if (path->absolute && assemblyConfiguration) {
     accept.error(*path, "InstancePath shall be relative.");
     return false;
   }
@@ -192,6 +195,8 @@ bool checkPath(const Path* path, cursiv::ValidationAcceptor& accept) {
     const bool structure = cursiv::ast_cast<Structure>(targetType(current));
     const auto nextResolution = segmentResolution(segment, resolution, first);
     const auto* next = nextResolution.node;
+    if (assemblyConfiguration && !roleAccepts(PathRole::Component, next))
+      return bad(segment, PathRole::Component);
     if (!next)
       return bad(segment,
                  !last
@@ -227,6 +232,12 @@ bool checkPath(const Path* path, cursiv::ValidationAcceptor& accept) {
       if (!advance(member->segment, false, index + 1 == path->elements.size()))
         return false;
     } else if (auto* subscript = cursiv::ast_cast<PathIndex>(element)) {
+      if (assemblyConfiguration) {
+        accept.error(
+            *subscript,
+            "Assembly instance paths shall only contain child instance names.");
+        return false;
+      }
       const auto* array = cursiv::ast_cast<Array>(targetType(current));
       if (!array) {
         accept.error(
@@ -249,6 +260,14 @@ bool checkPath(const Path* path, cursiv::ValidationAcceptor& accept) {
       current = array->itemType.get();
       resolution.node = current;
     }
+  }
+  if (assemblyConfiguration
+      && !cursiv::ast_cast<Component>(targetType(targetType(current)))) {
+    accept
+        .error(*assemblyConfiguration,
+               "The configured instance shall resolve to a typed Component.")
+        .property<&AssemblyComponentConfiguration::name>();
+    return false;
   }
   return true;
 }

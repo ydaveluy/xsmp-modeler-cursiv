@@ -6,8 +6,6 @@ configure child
 Root: demo.Root
 {
     child += Child: demo.Child
-    {
-    }
     field link outValue -> child.inValue
     event link outbound -> child.inbound
 }

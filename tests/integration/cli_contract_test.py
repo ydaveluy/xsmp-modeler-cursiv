@@ -267,6 +267,23 @@ class CliContracts(Contracts):
         self.assertEqual((self.root / "Prompts/enabled.txt").read_text(), "true")
         self.assertEqual((self.root / "Prompts/flavor.txt").read_text(), "second")
 
+    def test_smp_generation_requires_a_representable_factory(self):
+        project = self.project()
+        assembly = project / "src/device.xsmpasb"
+        assembly.write_text('assembly Device Root: "vendor.bad:name"\n')
+        self.cli("validate", project)
+        descriptor = project / "xsmp.project"
+        with descriptor.open("a") as out:
+            out.write('tool "smp"\n')
+        for command in ("validate", "generate"):
+            result = self.cli(command, project, code=1)
+            self.assertIn("factory UUID or a C++ type name", result.stderr)
+        output = project / "smdl-gen/device.smpasb"
+        self.assertFalse(output.exists())
+        assembly.write_text('assembly Device Root: "vendor.Device"\n')
+        self.cli("generate", project)
+        self.assertIn('Implementation="vendor::Device"', output.read_text())
+
     def test_unknown_generator_preflight_preserves_existing_outputs(self):
         project = self.project(tools=("smp",))
         target = project / "smdl-gen"
