@@ -16,7 +16,7 @@ const runnerArguments = [runner, '--host-module', hostModule];
 const { hostPath } = await import(pathToFileURL(hostModule));
 const argument = process.argv.indexOf('--sdk');
 const sdk = argument >= 0 ? process.argv[argument + 1]
-  : [process.env.WASI_SDK, join(homedir(), 'wasi-sdk-34.0'), '/opt/wasi-sdk']
+  : [process.env.WASI_SDK, join(homedir(), 'wasi-sdk-35.0'), '/opt/wasi-sdk']
       .find(path => path && existsSync(join(path, 'bin/clang')));
 
 // The request and the answer of a host call, as src/core/xsmp/utils/Process.cpp

@@ -61,14 +61,14 @@ local copy, add `-DCURSIV_SOURCE_DIR=/path/to/cursiv` when configuring.
 
 | Target | Compiler | Preset |
 |---|---|---|
-| WASI (recommended) | wasi-sdk 34 | `wasi-release` |
+| WASI (recommended) | wasi-sdk 35 | `wasi-release` |
 | Linux | A recent GCC or Clang | `gcc-release` or `clang-release` |
 | macOS | Apple Clang, Xcode 26.4 or later | `clang-release` |
 | Windows | GCC from MSYS2, in a UCRT64 shell | `gcc-release` |
 
 MSVC is not supported.
 
-The WASI build finds the SDK through `WASI_SDK`, `~/wasi-sdk-34.0` or
+The WASI build finds the SDK through `WASI_SDK`, `~/wasi-sdk-35.0` or
 `/opt/wasi-sdk`. The first command below installs it, on every platform:
 
 ```sh

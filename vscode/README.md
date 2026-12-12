@@ -10,7 +10,7 @@ The extension needs a trusted workspace because it starts the server and contrib
 
 ## Build and package
 
-You need Node 22.13 or later, npm, CMake 3.30 or later, Ninja and wasi-sdk 34 (`cmake -P tools/fetch-wasi-sdk.cmake` installs it). From the repository root:
+You need Node 22.13 or later, npm, CMake 3.30 or later, Ninja and wasi-sdk 35 (`cmake -P tools/fetch-wasi-sdk.cmake` installs it). From the repository root:
 
 ```sh
 cmake --preset wasi-release
