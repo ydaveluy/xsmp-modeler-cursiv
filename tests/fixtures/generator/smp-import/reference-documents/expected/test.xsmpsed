@@ -1,10 +1,4 @@
-/**
- * @id TestSchedule
- */
 schedule TestSchedule
-/**
- * @id TestSchedule.Main
- */
 task Main
 {
     call /Sim/Comp.op(value = 1i32)

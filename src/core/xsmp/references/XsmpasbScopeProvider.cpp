@@ -3,18 +3,6 @@
 
 namespace xsmp {
 
-bool XsmpasbScopeProvider::allowsPathTarget(const Path* path,
-                                            const AstNode* target,
-                                            const PathSegment* segment) const {
-  // The field designators of a structure value are not linked: the value check
-  // reads them against the fields of the structure.
-  if (path)
-    if (const auto* field = cursiv::ast_cast<FieldValue>(path->parent);
-        field && cursiv::ast_cast<StructureValue>(field->parent))
-      return false;
-  return DeploymentScopeProvider::allowsPathTarget(path, target, segment);
-}
-
 std::optional<bool> XsmpasbScopeProvider::visitOwnCandidates(
     const ReferenceInfo& context, NodeVisitor give) const {
   // A template argument names a parameter of the assembly it instantiates.

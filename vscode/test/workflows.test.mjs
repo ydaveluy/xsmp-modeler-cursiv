@@ -226,3 +226,12 @@ test('SMP import from a virtual editor uses the XML file URI and asks before ove
  const request=harness.requests.find(request=>request.method==='xsmp/importSmpFile');
  assert.equal(request.params.uri,'file:///workspace/Demo.smpcat');assert.equal(request.params.outputUri,'file:///workspace/Demo.xsmpcat');assert.equal(request.params.force,false);
 });
+
+test('starter namespaces escape C++ keywords in all qualified type names', () => {
+    for (const [fileStem, segment] of [['class', 'class_'], ['Int_config', 'int_'], ['hello-world', 'hello_world']]) {
+        const content = kind => templates.createXsmpStarterFileTemplate(kind, {fileStem, author: 'alice', date: '2026-03-27'}).content;
+        assert.ok(content('catalogue').includes('namespace demo::' + segment + '\n'));
+        for (const kind of ['configuration', 'assembly', 'schedule'])
+            assert.ok(content(kind).includes('demo.' + segment + '.'));
+    }
+});

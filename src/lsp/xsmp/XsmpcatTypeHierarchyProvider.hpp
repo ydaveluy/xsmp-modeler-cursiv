@@ -5,9 +5,7 @@
 
 namespace xsmp {
 
-// The editor's type hierarchy view for catalogues, which Cursiv leaves to the
-// language. Supertypes are what a type declares; subtypes are the language
-// types that name it.
+// Direct inheritance and implementation relationships between catalogue types.
 class XsmpcatTypeHierarchyProvider final
     : public cursiv::TypeHierarchyProvider {
  public:

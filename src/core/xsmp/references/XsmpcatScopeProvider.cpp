@@ -2,6 +2,7 @@
 #include <cursiv/workspace/Document.hpp>
 #include <cursiv/workspace/Documents.hpp>
 #include <cursiv/workspace/IndexManager.hpp>
+#include <tuple>
 #include <unordered_set>
 #include <vector>
 #include <xsmp/ast.hpp>
@@ -158,10 +159,6 @@ const AstNodeDescription* XsmpcatScopeProvider::getScopeEntry(
   });
   if (found || designated(context)) return found;
 
-  // Looked for past this document: a later export may change the answer.
-  if (const auto* document = home(context))
-    if (auto* references = document->parseResult.references.get())
-      references->importedNames.record(cursiv::LocalSymbols::hashName(name));
   const auto& reflection = *_xsmpServices.astReflection;
   return getGlobalScopeEntry(context, name,
                              reflection.referenceAccepts(context.reference),
@@ -185,9 +182,6 @@ bool XsmpcatScopeProvider::visitScopeEntries(
   if (name.empty()) return true;
   if (!visitLocal(context, name, visitor)) return false;
   if (designated(context)) return true;
-  if (const auto* document = home(context))
-    if (auto* references = document->parseResult.references.get())
-      references->importedNames.record(cursiv::LocalSymbols::hashName(name));
   const auto& reflection = *_xsmpServices.astReflection;
   return visitGlobalScopeEntries(context, name,
                                  reflection.referenceAccepts(context.reference),
@@ -198,20 +192,24 @@ const AstNodeDescription* XsmpcatScopeProvider::getGlobalScopeEntry(
     const ReferenceInfo& context, std::string_view name,
     cursiv::AcceptSet accepts, const cursiv::AstReflection& reflection,
     bool caseSensitive) const {
-  // This document first, then user documents, then the built-ins. Among equals,
-  // the last one visited.
+  // Prefer canonical names, then the current document, then other user
+  // documents.
   const AstNodeDescription* found = nullptr;
-  auto priority = -1;
+  std::tuple<bool, int, std::string_view, cursiv::NodeId> priority{};
   const auto* document = home(context);
   (void)visitGlobalScopeEntries(
       context, name, accepts, reflection, caseSensitive,
       [&](const AstNodeDescription& entry) {
         const auto target =
             _xsmpServices.shared.documents->getDocument(entry.documentId);
-        const auto candidate = document && entry.documentId == document->id ? 2
-                               : target && !isBuiltinUri(target->uri)       ? 1
-                                                                            : 0;
-        if (candidate >= priority) {
+        const auto locality = document && entry.documentId == document->id ? 2
+                              : target && !isBuiltinUri(target->uri)       ? 1
+                                                                           : 0;
+        const auto candidate = std::tuple(
+            entry.name == name, locality,
+            target ? std::string_view(target->uri) : std::string_view{},
+            entry.symbolId);
+        if (!found || candidate >= priority) {
           priority = candidate;
           found = &entry;
         }
@@ -249,14 +247,15 @@ bool XsmpcatScopeProvider::visitGlobalScopeEntries(
            || visitor(entry);
   };
   auto& index = *_xsmpServices.shared.indexManager;
-  if (!index.visitByName(name, caseSensitive, accepts, reflection, take))
-    return false;
-
-  // The built-in namespaces may be left out of a name.
+  const auto visit = [&](std::string_view spelling) {
+    if (auto* refs = document->parseResult.references.get())
+      refs->importedNames.record(cursiv::LocalSymbols::hashName(spelling));
+    return index.visitByName(spelling, caseSensitive, accepts, reflection,
+                             take);
+  };
+  if (!visit(name)) return false;
   for (const auto prefix : {"Smp.", "Attributes."})
-    if (!index.visitByName(std::string(prefix) + std::string(name),
-                           caseSensitive, accepts, reflection, take))
-      return false;
+    if (!visit(std::string(prefix) + std::string(name))) return false;
   return true;
 }
 

@@ -30,6 +30,7 @@ public:
     private:
     ::Smp::Int32 normal(::Smp::Float64 value) override;
     ::Smp::Int32 fresh() override;
+    void set(const ::Smp::Int32 value) override;
 };
 } // namespace limits
 

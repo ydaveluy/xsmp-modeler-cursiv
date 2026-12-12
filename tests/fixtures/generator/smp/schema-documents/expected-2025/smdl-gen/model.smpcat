@@ -15,8 +15,8 @@
       <Property Id="demo.Child.count" Name="count" Visibility="public">
         <Type xlink:title="Int32" xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Int32" />
       </Property>
-      <Operation Id="demo.Child.reset-Int32" Name="reset" Visibility="public">
-        <Parameter Id="demo.Child.reset-Int32.value" Name="value" Direction="in">
+      <Operation Id="demo.Child.reset-Smp.Int32" Name="reset" Visibility="public">
+        <Parameter Id="demo.Child.reset-Smp.Int32.value" Name="value" Direction="in">
           <Type xlink:title="Int32" xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Int32" />
         </Parameter>
       </Operation>
@@ -52,32 +52,32 @@
       <Default xsi:type="Types:BoolValue" Value="true" />
     </Type>
     <Type Id="demo.Calls" Name="Calls" xsi:type="Catalogue:Interface" Uuid="77777777-7777-7777-7777-777777777777" Visibility="public">
-      <Operation Id="demo.Calls.over-Int32" Name="over">
-        <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.Calls.over-Int32.Flag.0">
+      <Operation Id="demo.Calls.over-Smp.Int32" Name="over">
+        <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.Calls.over-Smp.Int32.Flag.0">
           <Type xlink:title="Flag" xlink:href="#demo.Flag" />
           <Value xsi:type="Types:BoolValue" Value="true" />
         </Metadata>
-        <Parameter Id="demo.Calls.over-Int32.value" Name="value" Direction="in">
+        <Parameter Id="demo.Calls.over-Smp.Int32.value" Name="value" Direction="in">
           <Type xlink:title="Int32" xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Int32" />
           <Default>7</Default>
         </Parameter>
       </Operation>
-      <Operation Id="demo.Calls.over-Bool-String8" Name="over">
-        <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.Calls.over-Bool-String8.Flag.0">
+      <Operation Id="demo.Calls.over-Smp.Bool-Smp.String8" Name="over">
+        <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.Calls.over-Smp.Bool-Smp.String8.Flag.0">
           <Type xlink:title="Flag" xlink:href="#demo.Flag" />
           <Value xsi:type="Types:BoolValue" Value="true" />
         </Metadata>
-        <Parameter Id="demo.Calls.over-Bool-String8.value" Name="value" Direction="in">
+        <Parameter Id="demo.Calls.over-Smp.Bool-Smp.String8.value" Name="value" Direction="in">
           <Type xlink:title="Bool" xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Bool" />
           <Default>true</Default>
         </Parameter>
-        <Parameter Id="demo.Calls.over-Bool-String8.text" Name="text" Direction="in">
+        <Parameter Id="demo.Calls.over-Smp.Bool-Smp.String8.text" Name="text" Direction="in">
           <Type xlink:title="String8" xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.String8" />
           <Default>"say \"hi\""</Default>
         </Parameter>
       </Operation>
-      <Operation Id="demo.Calls.pointer-Pointer" Name="pointer">
-        <Parameter Id="demo.Calls.pointer-Pointer.value" Name="value" Direction="in">
+      <Operation Id="demo.Calls.pointer-demo.Pointer" Name="pointer">
+        <Parameter Id="demo.Calls.pointer-demo.Pointer.value" Name="value" Direction="in">
           <Type xlink:title="Pointer" xlink:href="#demo.Pointer" />
           <Default>nullptr</Default>
         </Parameter>

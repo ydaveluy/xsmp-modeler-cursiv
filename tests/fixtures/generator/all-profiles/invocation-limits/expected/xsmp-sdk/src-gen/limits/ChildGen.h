@@ -110,6 +110,7 @@ class ChildGen: public ::limits::Probe
     private:
     virtual ::Smp::Int32 normal(::Smp::Float64 value)=0;
     virtual ::Smp::Int32 fresh()=0;
+    virtual void set(const ::Smp::Int32 value)=0;
 };
 } // namespace limits
 

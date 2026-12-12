@@ -19,6 +19,7 @@ class TasMdkValidator final {
   void checkEntryPoint(const EntryPoint&, cursiv::ValidationAcceptor&) const;
   void checkReference(const Reference&, cursiv::ValidationAcceptor&) const;
   void checkOperation(const Operation&, cursiv::ValidationAcceptor&) const;
+  void checkProperty(const Property&, cursiv::ValidationAcceptor&) const;
   void checkClass(const Class&, cursiv::ValidationAcceptor&) const;
 
  private:

@@ -37,7 +37,7 @@ struct Initialised
     ~Initialised() = default;
     Initialised(const Initialised&) = default;
     Initialised(Initialised&&) = default;
-    Initialised(::top::inner::Pair byName, ::top::inner::Pair byPosition):
+    Initialised(::top::inner::Pair byName, ::top::inner::Pair byPosition = ::top::inner::Pair{ 3, 4}):
     byName(byName), byPosition(byPosition) {}
     Initialised& operator=(const Initialised&) = default;
 

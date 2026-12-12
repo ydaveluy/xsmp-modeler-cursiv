@@ -70,24 +70,6 @@ std::string arguments(const std::vector<ParameterValue*>& parameters) {
   return out + ")";
 }
 
-// An operation reads with its parameter types, which tells overloads apart.
-std::string signature(const NamedElement& node) {
-  const auto* operation = cursiv::ast_cast<Operation>(&node);
-  if (!operation) return std::string(node.name);
-  std::string out(node.name);
-  out += '(';
-  for (auto* parameter : operation->parameter) {
-    if (!parameter) continue;
-    if (out.back() != '(') out += ", ";
-    if (isConst(*parameter)) out += "const ";
-    out += parameter->type.get() ? qualifiedName(*parameter->type.get())
-                                 : std::string(parameter->type.refText);
-    if (isByPointer(*parameter)) out += '*';
-    if (isByReference(*parameter)) out += '&';
-  }
-  return out + ")";
-}
-
 // The name of a node in the outline. Empty for a node with no symbol of its
 // own, whose children then stand in its place.
 std::string symbolName(const Node& node) {
@@ -171,7 +153,7 @@ std::string symbolName(const Node& node) {
            + (event->stopEvent.empty() ? ""
                                        : " until " + quote(event->stopEvent));
   if (auto* named = cursiv::ast_cast<NamedElement>(&node))
-    return signature(*named);
+    return getSignature(*named);
   return {};
 }
 

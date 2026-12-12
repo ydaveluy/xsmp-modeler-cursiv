@@ -41,4 +41,18 @@ Probe::Probe(
     // TODO
     return 0;
 }
+
+::Smp::Int32 Probe::read() {
+    // TODO
+    return 0;
+}
+
+::Smp::Int32 Probe::read() const {
+    // TODO
+    return 0;
+}
+
+void Probe::set(::Smp::Int32 value) {
+    // TODO
+}
 } // namespace limits

@@ -1,6 +1,3 @@
-/**
- * @id Main
- */
 schedule <Root = "R"> Main
 /**
  * @id Root

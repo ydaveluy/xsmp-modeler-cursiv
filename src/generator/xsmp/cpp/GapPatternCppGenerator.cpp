@@ -531,10 +531,15 @@ void GapPatternCppGenerator::generateStructureHeaderGen(
     out.line("~", className, "() = default;");
     out.line(className, "(const ", className, "&) = default;");
     out.line(className, "(", className, "&&) = default;");
+    // The first argument stays required, so the default constructor is the
+    // only one that takes none.
     out.write(className, "(");
     std::string_view separator;
     for (const auto* field : fields) {
-      out.write(separator, fqn(field->type.get()), " ", field->name);
+      const auto type = fqn(field->type.get());
+      out.write(separator, type, " ", field->name);
+      if (field != fields.front())
+        out.write(" = ", type, directListInitializer(field->default_));
       separator = ", ";
     }
     out.line("):");
@@ -1240,7 +1245,11 @@ void GapPatternCppGenerator::defaultReturn(cursiv::TextBuilder& out,
   const auto* returned = param.type.get();
   const auto isSelf = returned != nullptr && returned == self;
   if (isByPointer(param)) {
-    out.line(isSelf ? "return this;" : "return nullptr;");
+    // In a const method `this` points to const, which only a const pointer
+    // takes.
+    const auto* op = cursiv::ast_cast<const Operation>(param.parent);
+    const auto takesThis = op == nullptr || !isConst(*op) || isConst(param);
+    out.line(isSelf && takesThis ? "return this;" : "return nullptr;");
   } else if (isSelf) {
     out.line("return *this;");
   } else {

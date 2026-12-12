@@ -197,7 +197,7 @@ Registry& registry(XsmpSharedCoreServices& shared);
 Registry& registry(const cursiv::SharedCoreServices& shared);
 
 // Adds a descriptor document per built-in, which is what a `profile` or `tool`
-// reference in a project resolves to.
+// reference in a project resolves to, and registers the checks of each.
 void loadBuiltinDescriptors(cursiv::SharedCoreServices& shared);
 
 }  // namespace xsmp

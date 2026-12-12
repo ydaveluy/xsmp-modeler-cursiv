@@ -78,11 +78,10 @@ std::string defaultValue(const Type* type, bool composite = true,
       const auto value = getValue(array->size);
       const auto size = value ? integralValueOf(*value) : std::nullopt;
       if (!size || *size <= 0) return "[]";
-      std::string out = "[",
-                  item = defaultValue(array->itemType.get(), true, depth + 1);
-      if (item.empty()) item = "\"\"";
-      if (static_cast<std::uint64_t>(*size) * (item.size() + 2) > maxSize)
-        return "[]";
+      if (static_cast<std::uint64_t>(*size) > maxSize) return {};
+      const auto item = defaultValue(array->itemType.get(), true, depth + 1);
+      if (item.empty() || item.size() + 2 > maxSize / *size) return {};
+      std::string out = "[";
       for (std::int64_t i = 0; i < *size; ++i) {
         if (i) out += ", ";
         out += item;
@@ -93,11 +92,13 @@ std::string defaultValue(const Type* type, bool composite = true,
     if (const auto* structure = cursiv::ast_cast<Structure>(type)) {
       std::string out = "{ ";
       for (const auto* field : getAllFields(*structure)) {
-        if (out.size() > 2) out += ", ";
+        if (field->name.empty()) continue;
         const auto value = defaultValue(field->type.get(), true, depth + 1);
-        out +=
-            std::string(field->name) + " = " + (value.empty() ? "\"\"" : value);
-        if (out.size() > maxSize) return "{ }";
+        if (value.empty()) return {};
+        if (out.size() > 2) out += ", ";
+        if (out.size() + field->name.size() + value.size() + 5 > maxSize)
+          return {};
+        out.append(field->name).append(" = ").append(value);
       }
       return out + " }";
     }
@@ -526,12 +527,12 @@ void DeploymentCompletionProvider::completeValue(const Context& context,
       context.features,
       [&](const cursiv::NextFeature& next) { return spells(next, "["); });
   const auto value = defaultValue(expected, composite);
+  if (value.empty()) return;
   if (composite && cursiv::ast_cast<Array>(expected))
     offer(value, value, "Array value for " + name + ".");
   if (composite && cursiv::ast_cast<Structure>(expected))
     offer("{...}", value, "Structure value for " + name + ".");
-  if (!value.empty())
-    offer("Default Value", value, "Default value for " + name + ".");
+  offer("Default Value", value, "Default value for " + name + ".");
 }
 
 void DeploymentCompletionProvider::completeStructure(const Context& context,
@@ -807,9 +808,10 @@ std::string DeploymentCompletionProvider::executeText(const Task& task) {
   for (const auto* parameter : schedule->parameters) {
     if (index) out += ", ";
     std::string value = "value";
-    if (const auto* text = cursiv::ast_cast<StringParameter>(parameter))
-      value = text->value.data() ? std::string(text->value) : "\"value\"";
-    else if (const auto* number = cursiv::ast_cast<Int32Parameter>(parameter))
+    if (const auto* text = cursiv::ast_cast<StringParameter>(parameter)) {
+      const auto written = cursiv::findNodeForProperty(*text, "value");
+      value = written ? std::string(written.text()) : "\"value\"";
+    } else if (const auto* number = cursiv::ast_cast<Int32Parameter>(parameter))
       value = std::to_string(number->value.value_or(0));
     out += std::string(parameter->name) + " = " + placeholder(++index, value);
   }

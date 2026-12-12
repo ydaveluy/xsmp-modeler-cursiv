@@ -2,6 +2,7 @@
 #include <cursiv/validation/ValidationRegistry.hpp>
 #include <filesystem>
 #include <unordered_set>
+#include <xsmp/tas-mdk/TasMdkGenerator.hpp>
 #include <xsmp/tas-mdk/TasMdkValidator.hpp>
 #include <xsmp/utils/XsmpUtils.hpp>
 
@@ -162,6 +163,21 @@ void TasMdkValidator::checkReference(const Reference& reference,
         .property<&Reference::name>();
 }
 
+// A field object converts to a value, so a getter cannot return a reference
+// to it.
+void TasMdkValidator::checkProperty(const Property& property,
+                                    cursiv::ValidationAcceptor& accept) const {
+  const auto* field =
+      property.attachedField ? property.attachedField->get() : nullptr;
+  if (field && field->type.get() && isByReference(property)
+      && !hasModifier(property, "writeOnly") && isTasMdkField(*field))
+    accept
+        .error(property,
+               "The TAS MDK field wrapper converts to a value; an attached "
+               "Property getter cannot return a reference to it.")
+        .property<&Property::attachedField>();
+}
+
 void TasMdkValidator::checkOperation(const Operation& operation,
                                      cursiv::ValidationAcceptor& accept) const {
   if (!cursiv::ast_cast<Component>(operation.parent)) return;
@@ -206,15 +222,24 @@ void registerTasMdkValidationChecks(
   static const TasMdkValidator validator;
   services.validationRegistry->registerChecks(
       {Registry::makeValidationCheck<&TasMdkValidator::checkField>(validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkCatalogue>(validator),
+       Registry::makeValidationCheck<&TasMdkValidator::checkCatalogue>(
+           validator),
        Registry::makeValidationCheck<&TasMdkValidator::checkModel>(validator),
        Registry::makeValidationCheck<&TasMdkValidator::checkService>(validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkEventType>(validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkEventSource>(validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkEventSink>(validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkEntryPoint>(validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkReference>(validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkOperation>(validator),
+       Registry::makeValidationCheck<&TasMdkValidator::checkEventType>(
+           validator),
+       Registry::makeValidationCheck<&TasMdkValidator::checkEventSource>(
+           validator),
+       Registry::makeValidationCheck<&TasMdkValidator::checkEventSink>(
+           validator),
+       Registry::makeValidationCheck<&TasMdkValidator::checkEntryPoint>(
+           validator),
+       Registry::makeValidationCheck<&TasMdkValidator::checkReference>(
+           validator),
+       Registry::makeValidationCheck<&TasMdkValidator::checkOperation>(
+           validator),
+       Registry::makeValidationCheck<&TasMdkValidator::checkProperty>(
+           validator),
        Registry::makeValidationCheck<&TasMdkValidator::checkClass>(validator)},
       &category);
 }

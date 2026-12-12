@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <cursiv/utils/Utf8.hpp>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -40,6 +42,21 @@ namespace xsmp {
     i += size;
   }
   return text.size();
+}
+
+// The code of `text` when it is one UTF-8 character, or nothing.
+[[nodiscard]] inline std::optional<std::uint32_t> soleCharacter(
+    std::string_view text) {
+  const auto size = utf8CharacterSize(text);
+  if (size == 0 || size != text.size()) return std::nullopt;
+  const auto lead = static_cast<unsigned char>(text[0]);
+  std::uint32_t code = size == 1   ? lead
+                       : size == 2 ? lead & 0x1F
+                       : size == 3 ? lead & 0x0F
+                                   : lead & 0x07;
+  for (std::size_t k = 1; k < size; ++k)
+    code = (code << 6) | (static_cast<unsigned char>(text[k]) & 0x3F);
+  return code;
 }
 
 // Whether `text` only holds ASCII characters.

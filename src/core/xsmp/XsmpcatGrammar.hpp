@@ -13,12 +13,14 @@ struct Xsmpcat : CommonRules {
 
   static constexpr auto hex_digit = cr<"0-9a-fA-F">;
 
-  struct STRING
-      : terminal<as<quoted_value>(lit<"\""> + string_text + lit<"\"">)> {};
+  struct STRING : terminal<as<quoted<decoded_text>>(lit<"\""> + string_text
+                                                    + lit<"\"">)> {};
 
-  struct CHAR : terminal<as<quoted_value>(lit<"'"> + char_text + lit<"'">)> {};
+  struct CHAR
+      : terminal<as<quoted<decoded_char>>(lit<"'"> + char_text + lit<"'">)> {};
 
-  static constexpr auto digit_sequence = d + many(cr<"0-9'">);
+  // A `'` stands between two digits only.
+  static constexpr auto digit_sequence = d + many(option(lit<"'">) + d);
   static constexpr auto exponent_part =
       cr<"eE"> + option(cr<"+-">) + digit_sequence;
 
@@ -38,13 +40,16 @@ struct Xsmpcat : CommonRules {
   // Hexadecimal and binary forms take a C++ suffix. Decimal and octal forms may
   // take a time unit instead: see `integer_value`.
   struct INTEGER_LITERAL
-      : terminal<
-            (((lit<"0"> + cr<"xX"> + hex_digit + many(cr<"0-9a-fA-F'">))
-              | (lit<"0"> + cr<"bB"> + cr<"01"> + many(cr<"'01">)))
-             + option(integer_suffix))
-            | (((cr<"1-9"> + many(cr<"0-9'">)) | (lit<"0"> + many(cr<"0-7'">)))
-               + option(lit<"ns"> | lit<"us"> | lit<"ms"> | lit<"s"> | lit<"mn">
-                        | lit<"h"> | lit<"d"> | integer_suffix))> {};
+      : terminal<(((lit<"0"> + cr<"xX">
+                    + hex_digit + many(option(lit<"'">) + hex_digit))
+                   | (lit<"0"> + cr<"bB"> + cr<"01">
+                      + many(option(lit<"'">) + cr<"01">)))
+                  + option(integer_suffix))
+                 | (((cr<"1-9"> + many(option(lit<"'">) + d))
+                     | (lit<"0"> + many(option(lit<"'">) + cr<"0-7">)))
+                    + option(lit<"ns"> | lit<"us"> | lit<"ms"> | lit<"s">
+                             | lit<"mn"> | lit<"h"> | lit<"d">
+                             | integer_suffix))> {};
 
   // A keyword is only read where the grammar expects it, so a name may spell
   // any word. These start a parameter as well as a type name: `f(in.Foo x)`.
@@ -373,6 +378,7 @@ public service EventManager implements Smp.IService
             + kw<"array">.doc<R"(`[visibility] array <name> = <item-type>[<size>]`
 
 Defines a fixed-size array type.
+The brackets around `<size>` are literal and required.
 Arrays are value types, so they are useful for vectors, samples, lookup tables and other bounded collections.
 
 **Example**
@@ -390,6 +396,7 @@ public array FloatSamples = Smp.Float32[16]
              + kw<"using">.doc<R"(`[visibility] using <name> = <value-type>*`
 
 Defines a reference type to a value type.
+The trailing `*` is literal and required.
 Use it when a model API needs to point to a value object rather than contain it directly.
 
 **Example**
@@ -463,6 +470,8 @@ public event ModeEvent extends demo.foundation.Mode
   struct String
       : rule<visibility_prefix
              + kw<"string">.doc<R"(`[visibility] string <name>[<length>]`
+
+The brackets around `<length>` are literal and required.
 
 Defines a fixed-length string type based on `Char8`.
 Use string types when the model needs bounded textual data with explicit maximum storage.
@@ -567,7 +576,7 @@ public constant Smp.Float64 StandardGravity = 9.80665
   struct Field
       : rule<
             prefix_with<field_modifiers>
-            + kw<"field">.doc<R"(`[visibility] [input|output|transient] field <type> <name> [= <default-value>]`
+            + kw<"field">.doc<R"(`[visibility] [input] [output] [transient] field <type> <name> [= <default-value>]`
 
 Declares state or data published by a type.
 Use `input` and `output` for dataflow contracts, and `transient` when the value shall not be persisted as state.
@@ -629,7 +638,10 @@ public property demo.foundation.Mode mode -> modeState
   struct Operation
       : rule<
             create<xsmp::Operation> + visibility_prefix
-            + kw<"def">.doc<R"(`[visibility] def (<return-type>|void) <name>(...) [throws <exception>, ...]`
+            + kw<"def">.doc<R"(`[visibility] def <return> <name>(...) [throws <exception>, ...]`
+
+Here `<return>` is `void` or `<return-type> [<return-name>]`.
+Parentheses enclose the parameter list, even when it is empty.
 
 Declares an operation callable through publication and dynamic invocation.
 Operations may define ordered parameters, an optional return value and raised exceptions.
@@ -668,17 +680,19 @@ public association demo.foundation.Mode requestedMode
   struct Container
       : rule<
             attributes
-            + kw<"container">.doc<R"(`container <type>[<multiplicity>] <name> [= <default-component>]`
+            + kw<"container">.doc<R"(`container <type><multiplicity> <name> [= <default-component>]`
 
-Multiplicity forms:
+The suffix `<multiplicity>` may be empty or use one of these forms.
+The square brackets shown below are literal:
 ```
   ?
   *
   +
   [<value>]
-  [<lower>...<upper>]
-  [<lower>...*]
+  [<lower> ... <upper>]
+  [<lower> ... *]
 ```
+Use spaces around `...` as shown to separate numeric bounds from the range operator.
 
 Declares a containment slot for child components.
 Use multiplicity to constrain how many children may be placed in the container, and `= <default-component>` to suggest an initial implementation.
@@ -696,17 +710,19 @@ container demo.avionics.SensorHead* sensors = demo.avionics.SensorHead
 
   struct Reference
       : rule<attributes
-             + kw<"reference">.doc<R"(`reference <type>[<multiplicity>] <name>`
+             + kw<"reference">.doc<R"(`reference <type><multiplicity> <name>`
 
-Multiplicity forms:
+The suffix `<multiplicity>` may be empty or use one of these forms.
+The square brackets shown below are literal:
 ```
   ?
   *
   +
   [<value>]
-  [<lower>...<upper>]
-  [<lower>...*]
+  [<lower> ... <upper>]
+  [<lower> ... *]
 ```
+Use spaces around `...` as shown to separate numeric bounds from the range operator.
 
 Declares an aggregation reference to external components.
 References are typed by a reference type, which can be an interface or a component depending on the selected SMP revision.
@@ -720,27 +736,31 @@ reference demo.foundation.ILogger* loggers
              + multiplicity_declaration + name> {};
 
   struct EntryPoint
-      : rule<create<xsmp::EntryPoint> + attributes
-             + kw<"entrypoint">.doc<R"(`entrypoint <name> { in ... out ... }`
+      : rule<
+            create<xsmp::EntryPoint> + attributes
+            + kw<"entrypoint">.doc<R"(`entrypoint <name>` or `entrypoint <name> { <field-access>* }`
 
 Declares a scheduler- or event-triggerable entry point on a component.
-Use optional `in` and `out` sections to describe which published fields the entry point consumes or produces.
+The body is optional. Each `<field-access>` is `in <field>` or `out <field>`.
+Repeat the keyword for every published field the entry point consumes or produces.
 
 **Example**
 ```xsmp
 entrypoint step
 {
+    in commandedMode
+    in measuredMode
     out thermal
 }
 ```)">() + name
-             + option(
-                 lit<"{">
-                 + many((kw<"in">
-                         + append<&xsmp::EntryPoint::input>(ref<QualifiedName>))
-                        | (kw<"out">
-                           + append<&xsmp::EntryPoint::output>(
-                               ref<QualifiedName>)))
-                 + lit<"}">)> {};
+            + option(
+                lit<"{">
+                + many(
+                    (kw<"in">
+                     + append<&xsmp::EntryPoint::input>(ref<QualifiedName>))
+                    | (kw<"out">
+                       + append<&xsmp::EntryPoint::output>(ref<QualifiedName>)))
+                + lit<"}">)> {};
 
   struct EventSink
       : rule<attributes + kw<"eventsink">.doc<R"(`eventsink <event-type> <name>`

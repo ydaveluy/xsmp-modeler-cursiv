@@ -603,12 +603,7 @@ void XsmpSdkGenerator::requestHandlerOperation(cursiv::TextBuilder& out,
                 " : nullptr");
       continue;
     }
-    out.write(isByPointer(*parameter) ? "&" : "");
-    if (isString8(parameter->type.get()))
-      out.write("static_cast<", fqn(parameter->type.get()), ">(p_",
-                parameter->name, ")");
-    else
-      out.write("p_", parameter->name);
+    out.write(isByPointer(*parameter) ? "&" : "", "p_", parameter->name);
   }
   out.line(returned ? "));" : ");");
   for (const auto* parameter : op.parameter) setParameter(out, *parameter);
@@ -648,10 +643,13 @@ void XsmpSdkGenerator::initParameter(cursiv::TextBuilder& out,
              directListInitializer(parameter.default_), ";");
     return;
   }
+  // A String8 points into the value of the request, which a local keeps.
   if (isString8(parameterType)) {
-    out.line("auto p_", parameter.name,
+    out.line("const auto storage_", parameter.name,
              " = request->GetParameterValue(request->GetParameterIndex(\"",
              parameter.name, "\"));");
+    out.line("auto p_", parameter.name, " = static_cast<", fqn(parameterType),
+             ">(storage_", parameter.name, ");");
     return;
   }
   out.write("auto p_", parameter.name, " = ::Xsmp::Request::get<",
@@ -750,7 +748,7 @@ bool XsmpSdkGenerator::hasFailureField(const Component& type) {
   });
 }
 
-bool XsmpSdkGenerator::isCdkField(const Field& field) const {
+bool isXsmpSdkField(const Field& field) {
   if (!cursiv::ast_cast<const Component>(field.parent)
       || isStaticAttribute(field)
       || cursiv::ast_cast<const Class>(field.type.get()))
@@ -758,6 +756,10 @@ bool XsmpSdkGenerator::isCdkField(const Field& field) const {
   return isOutput(field)
          || attributeBoolValue(field, "Attributes.Failure").value_or(false)
          || attributeBoolValue(field, "Attributes.Forcible").value_or(false);
+}
+
+bool XsmpSdkGenerator::isCdkField(const Field& field) const {
+  return isXsmpSdkField(field);
 }
 
 std::vector<CppGenerator::Include> XsmpSdkGenerator::headerIncludesField(

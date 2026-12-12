@@ -590,3 +590,40 @@ TEST(XsmpcatScopeProvider, RelinkingKeepsTheDottedNamesOfTheParse) {
   EXPECT_FALSE(dotted().contains("outer.inner.E.One"));
   EXPECT_TRUE(dotted().contains("outer.inner.E.Two"));
 }
+
+TEST(XsmpcatScopeProvider, CanonicalNamesPrecedeImplicitNamespaceAliases) {
+  for (const std::string prefix : {"Attributes", "Smp"}) {
+    for (bool reverse : {false, true}) {
+      auto ws = xsmp::xsmpcatWorkspace();
+      ws.registerLanguage(xsmp::createXsmpprojectServices(ws.shared()));
+      (void)xsmp::parse(ws, "xsmpproject", "project 'Demo' source '.'",
+                        "file:///scope/xsmp.project");
+      const auto define = [&](const std::string& ns, const std::string& file) {
+        return xsmp::parse(ws, "xsmpcat",
+                           "catalogue " + file + " namespace " + ns
+                               + " { public struct Shared {} }",
+                           "file:///scope/" + file + ".xsmpcat");
+      };
+      const auto other = prefix == "Smp" ? "Attributes" : "Smp";
+      define(std::string(other) + "::demo", "First");
+      auto alias = define(prefix + "::demo", "Second");
+      const auto lookup =
+          [&](const std::string& file) -> const cursiv::Document* {
+        auto consumer =
+            xsmp::parse(ws, "xsmpcat",
+                        "catalogue " + file + " namespace consumer { struct "
+                            + file + " { field demo.Shared value } }",
+                        "file:///scope/" + file + ".xsmpcat");
+        for (auto* node : xsmp::descendantsOf(*consumer->parseResult.value))
+          if (auto* field = cursiv::ast_cast<xsmp::Field>(node);
+              field && field->type.get())
+            return field->type.get()->getDocument();
+        return nullptr;
+      };
+      EXPECT_EQ(lookup("AliasUser"), alias.get());
+      auto canonical = define("demo", "Canonical");
+      if (reverse) define(prefix + "::demo", "Later");
+      EXPECT_EQ(lookup("CanonicalUser"), canonical.get());
+    }
+  }
+}

@@ -33,7 +33,7 @@ TEST_F(XsmplnkValidatorTest, LinksConnectCompatibleEnds) {
 }
 )");
   EXPECT_TRUE(has(*bad, "shall have the same Event Type"));
-  EXPECT_TRUE(has(*bad, "same or a semantically equivalent type"));
+  EXPECT_TRUE(has(*bad, "Connected fields shall have equivalent types."));
 }
 
 TEST_F(XsmplnkValidatorTest,

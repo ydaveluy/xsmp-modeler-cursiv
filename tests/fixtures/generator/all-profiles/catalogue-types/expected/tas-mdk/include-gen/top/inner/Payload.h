@@ -59,7 +59,7 @@ struct Payload
     ~Payload() = default;
     Payload(const Payload&) = default;
     Payload(Payload&&) = default;
-    Payload(::Smp::Bool enabled, ::Smp::Int32 count, ::Smp::Float64 ratio, ::top::inner::Colour colour, ::top::inner::Ints values, ::top::inner::Matrix grid, ::top::inner::Label name, ::Smp::String8 lost, ::Smp::Int32 changing, ::Smp::Duration span, ::Smp::DateTime when, ::Smp::Int8 letter):
+    Payload(::Smp::Bool enabled, ::Smp::Int32 count = ::Smp::Int32{3}, ::Smp::Float64 ratio = ::Smp::Float64{1.5}, ::top::inner::Colour colour = ::top::inner::Colour{::top::inner::Colour::Green}, ::top::inner::Ints values = ::top::inner::Ints{{ 1, 2, 3}}, ::top::inner::Matrix grid = ::top::inner::Matrix{{ {{ 1, 2, 3}}, {{ 4, 5, 6}}}}, ::top::inner::Label name = ::top::inner::Label{"bob"}, ::Smp::String8 lost = ::Smp::String8{}, ::Smp::Int32 changing = ::Smp::Int32{1}, ::Smp::Duration span = ::Smp::Duration{1000000000L}, ::Smp::DateTime when = ::Smp::DateTime{757339200000000000L}, ::Smp::Int8 letter = ::Smp::Int8{1}):
     enabled(enabled), count(count), ratio(ratio), colour(colour), values(values), grid(grid), name(name), lost(lost), changing(changing), span(span), when(when), letter(letter) {}
     Payload& operator=(const Payload&) = default;
 

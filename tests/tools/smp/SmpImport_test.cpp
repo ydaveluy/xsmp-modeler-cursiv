@@ -1,20 +1,28 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cursiv/utils/UriUtils.hpp>
 #include <cursiv/workspace/DocumentBuilder.hpp>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <initializer_list>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 #include <xsmp/Contributions.hpp>
+#include <xsmp/ast.hpp>
+#include <xsmp/references/QualifiedName.hpp>
 #include <xsmp/smp/SmpService.hpp>
 
 #include "support/Files.hpp"
 #include "support/GoldenTree.hpp"
+#include "tools/smp/SmpWorld.hpp"
 
 // A case of `tests/fixtures/generator/smp-import/<case>/` holds one of two
 // forms:
@@ -222,8 +230,8 @@ struct ImportedProject {
   // The path of `document` in the imported tree. URIs are compared, where a
   // drive letter has one case.
   std::string relative(const cursiv::Document& document) const {
-    return cursiv::relativeUri(
-        cursiv::pathToFileUri((root / "smdl").string()), document.uri);
+    return cursiv::relativeUri(cursiv::pathToFileUri((root / "smdl").string()),
+                               document.uri);
   }
 };
 
@@ -329,6 +337,403 @@ TEST(SmpImport, RenderingNamesTheKindAndWritesNothing) {
     EXPECT_EQ(imported.outputPath.extension(),
               std::string(".x") + (extension + 1));
     EXPECT_EQ(xsmp::readTree(dir.path).size(), 1);
+  }
+}
+
+// A `*/` in a description or in metadata would end the doc comment early.
+TEST(SmpImport, CommentTerminatorsStayInsideTheComment) {
+  const xsmp::ScratchDirectory dir;
+  const auto imported = xsmp::renderImportedDocument(dir.write(
+      "descriptions.smpcat",
+      R"(<Catalogue:Catalogue xmlns:Catalogue="http://www.ecss.nl/smp/2025/Smdl/Catalogue" xmlns:Types="http://www.ecss.nl/smp/2025/Core/Types" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" Id="Descriptions" Name="Descriptions" Title="Title */ text" Creator="Author */ text" Version="Version */ text">
+  <Description>First */ line
+Second /* note */ line</Description>
+  <Namespace Id="demo" Name="demo"><Description>Namespace */ continues.</Description>
+    <Type xsi:type="Types:String" Id="Text" Name="Text" Uuid="11111111-1111-1111-1111-111111111111" Length="8"><Description>Type */ continues.</Description></Type>
+  </Namespace>
+</Catalogue:Catalogue>)"));
+  EXPECT_TRUE(imported.warnings.empty());
+  for (const auto* text :
+       {"First * / line", "Second /* note * / line", "@title Title * / text",
+        "@creator Author * / text", "@version Version * / text",
+        "Namespace * / continues.", "Type * / continues.", "namespace demo",
+        "string Text"})
+    EXPECT_NE(imported.content.find(text), std::string::npos) << text;
+}
+
+// Entities and character references are read once, and text and CDATA
+// sections of one element join up.
+TEST(SmpImport, XmlValuesAreDecodedOnce) {
+  const xsmp::ScratchDirectory dir;
+  for (const auto& [root, extension, body] :
+       {std::tuple{"Catalogue", "smpcat", ""},
+        std::tuple{"Configuration", "smpcfg", ""},
+        std::tuple{"LinkBase", "smplnk", ""},
+        std::tuple{"Assembly", "smpasb",
+                   R"(<Model Name="Root" Implementation="demo::Root"/>)"},
+        std::tuple{"Schedule", "smpsed", ""}}) {
+    SCOPED_TRACE(root);
+    const auto imported = xsmp::renderImportedDocument(dir.write(
+        std::string("input.") + extension,
+        std::format(
+            R"(<{0}:{0} xmlns:{0}="http://www.ecss.nl/smp/2025/Smdl/{0}" Id="Demo" Name="Demo" Title="A &amp; B">
+  <Description>literal &amp;lt; and <![CDATA[less-than <]]> then &#x1F642;</Description>{1}</{0}:{0}>)",
+            root, body)));
+    EXPECT_TRUE(imported.warnings.empty());
+    EXPECT_NE(imported.content.find("literal &lt; and less-than < then 🙂"),
+              std::string::npos)
+        << imported.content;
+    EXPECT_NE(imported.content.find("@title A & B"), std::string::npos);
+  }
+  const auto values = xsmp::renderImportedDocument(dir.write(
+      "values.smpcat",
+      R"(<Catalogue:Catalogue xmlns:Catalogue="http://www.ecss.nl/smp/2025/Smdl/Catalogue" xmlns:Types="http://www.ecss.nl/smp/2025/Core/Types" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xlink="http://www.w3.org/1999/xlink" Id="Demo" Name="Demo">
+  <Namespace Id="demo" Name="demo">
+    <Type xsi:type="Types:String" Id="Text" Name="Text" Uuid="11111111-1111-1111-1111-111111111111" Length="100" Visibility="public"/>
+    <Type xsi:type="Types:Structure" Id="Data" Name="Data" Uuid="22222222-2222-2222-2222-222222222222" Visibility="public">
+      <Constant Id="TextValue" Name="TextValue"><Type xlink:href="#Text"/><Value xsi:type="Types:String8Value" Value="a \&quot;quoted\&quot; &amp; b &amp;lt;"/></Constant>
+      <Constant Id="CharValue" Name="CharValue"><Type xlink:href="http://www.ecss.nl/smp/2025/Smdl#Smp.Char8" xlink:title="Char8"/><Value xsi:type="Types:Char8Value" Value="&amp;"/></Constant>
+    </Type>
+  </Namespace>
+</Catalogue:Catalogue>)"));
+  // An SMP String8 value is the text itself, so its backslashes stay.
+  EXPECT_NE(values.content.find(R"("a \\\"quoted\\\" & b &lt;")"),
+            std::string::npos)
+      << values.content;
+  EXPECT_NE(values.content.find("'&'"), std::string::npos);
+}
+
+// The items of a typed array take its item type unless they name their own.
+TEST(SmpImport, TypedArrayItemsTakeTheItemType) {
+  const xsmp::ScratchDirectory dir;
+  const auto render = [&](std::string_view field) {
+    const auto imported = xsmp::renderImportedDocument(dir.write(
+        "values.smpcfg",
+        std::format(
+            R"(<Configuration:Configuration xmlns:Configuration="http://www.ecss.nl/smp/2025/Smdl/Configuration" xmlns:Types="http://www.ecss.nl/smp/2025/Core/Types" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" Id="Values" Name="Values"><Component Path=".">{}</Component></Configuration:Configuration>)",
+            field)));
+    EXPECT_TRUE(imported.warnings.empty());
+    return imported.content;
+  };
+  for (const auto& [type, first, second, expected] :
+       std::initializer_list<std::array<std::string_view, 4>>{
+           {"Bool", "true", "false", "true, false"},
+           {"Char8", "a", "b", "'a', 'b'"},
+           {"String8", "first", "second", R"("first", "second")"},
+           {"DateTime", "2000-01-01T12:00:00Z", "2024-01-01T00:00:00Z",
+            R"("2000-01-01T12:00:00Z"dt, "2024-01-01T00:00:00Z"dt)"},
+           {"Duration", "PT1S", "PT2S", R"("PT1S"d, "PT2S"d)"},
+           {"Enumeration", "5", "6", "5lit, 6lit"},
+           {"Int8", "-5", "6", "-5i8, 6i8"},
+           {"Int16", "-500", "600", "-500i16, 600i16"},
+           {"Int32", "-50000", "60000", "-50000i32, 60000i32"},
+           {"Int64", "-5000000000", "6000000000",
+            "-5000000000i64, 6000000000i64"},
+           {"UInt8", "250", "255", "250u8, 255u8"},
+           {"UInt16", "50000", "60000", "50000u16, 60000u16"},
+           {"UInt32", "3000000000", "4000000000",
+            "3000000000u32, 4000000000u32"},
+           {"UInt64", "18446744073709551614", "18446744073709551615",
+            "18446744073709551614u64, 18446744073709551615u64"},
+           {"Float32", "5", "6.5", "5.f32, 6.5f32"},
+           {"Float64", "5e10", "6.5", "5e10f64, 6.5f64"}}) {
+    SCOPED_TRACE(type);
+    const auto content = render(std::format(
+        R"(<FieldValue xsi:type="Types:{0}ArrayValue" Field="values"><StartIndex>2</StartIndex><ItemValue Value="{1}"/><ItemValue xsi:type="Types:{0}Value" Value="{2}"/></FieldValue>)",
+        type, first, second));
+    EXPECT_NE(content.find(std::format("values = [2: {}]", expected)),
+              std::string::npos)
+        << content;
+  }
+  const auto nested = render(
+      R"(<FieldValue xsi:type="Types:ArrayValue" Field="matrix"><ItemValue xsi:type="Types:Int32ArrayValue"><ItemValue Value="5"/><ItemValue Value="6"/></ItemValue><ItemValue xsi:type="Types:Int32ArrayValue"><StartIndex>2</StartIndex></ItemValue></FieldValue>)");
+  EXPECT_NE(nested.find("matrix = [[5i32, 6i32], [2:]]"), std::string::npos)
+      << nested;
+  const auto explicitItem = render(
+      R"(<FieldValue xsi:type="Types:Int32ArrayValue" Field="v"><ItemValue xsi:type="Types:UInt32Value" Value="7"/></FieldValue>)");
+  EXPECT_NE(explicitItem.find("v = [7u32]"), std::string::npos) << explicitItem;
+}
+
+// XML that is not well formed imports nothing; an external DTD is not read.
+TEST(SmpImport, MalformedXmlIsRefused) {
+  const xsmp::ScratchDirectory dir;
+  const auto catalogue = [](std::string_view attributes,
+                            std::string_view body) {
+    return std::format(
+        R"(<Catalogue:Catalogue xmlns:Catalogue="http://www.ecss.nl/smp/2025/Smdl/Catalogue" Id="Demo" Name="Demo"{}>{}</Catalogue:Catalogue>)",
+        attributes, body);
+  };
+  for (const auto& xml :
+       {catalogue("", "<Description>"), catalogue("", "") + "<Other/>"}) {
+    SCOPED_TRACE(xml);
+    EXPECT_THROW(xsmp::renderImportedDocument(dir.write("bad.smpcat", xml)),
+                 std::runtime_error);
+  }
+  EXPECT_NO_THROW(xsmp::renderImportedDocument(dir.write(
+      "external.smpcat",
+      R"(<!DOCTYPE Catalogue:Catalogue SYSTEM "file:///does-not-exist.dtd">)"
+          + catalogue("", ""))));
+}
+
+// A link finds its target by `Id` first, then by qualified name, in this
+// catalogue or in another one.
+TEST(SmpImport, ExplicitIdsComeBeforeQualifiedNames) {
+  const auto catalogue = [](std::string_view name, std::string_view space,
+                            std::string_view types) {
+    return std::format(
+        R"(<Catalogue:Catalogue xmlns:Catalogue="http://www.ecss.nl/smp/2025/Smdl/Catalogue" xmlns:Types="http://www.ecss.nl/smp/2025/Core/Types" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xlink="http://www.w3.org/1999/xlink" Id="{0}" Name="{0}"><Namespace Id="{1}" Name="{1}">{2}</Namespace></Catalogue:Catalogue>)",
+        name, space, types);
+  };
+  const auto field = [](std::string_view name, std::string_view href,
+                        std::string_view value = {}) {
+    return std::format(
+        R"(<Field Id="local.Device.{0}" Name="{0}"><Type xlink:href="{1}"/>{2}</Field>)",
+        name, href, value);
+  };
+  const auto model = [](const std::string& fields) {
+    return R"(<Type xsi:type="Catalogue:Model" Id="local.Device" Name="Device" Uuid="33333333-3333-3333-3333-333333333333">)"
+           + fields + "</Type>";
+  };
+  for (const std::string location : {"local", "external"}) {
+    SCOPED_TRACE(location);
+    const xsmp::ScratchDirectory dir;
+    const auto local = location == "local";
+    const auto types = std::format(
+        R"(<Type xsi:type="Types:String" Id="{0}.Target" Name="IdentifierTarget" Uuid="11111111-1111-1111-1111-111111111111" Length="32"/><Type xsi:type="Types:String" Id="other-id" Name="Target" Uuid="22222222-2222-2222-2222-222222222222" Length="2"/>)",
+        location);
+    if (!local)
+      dir.write("foreign.smpcat", catalogue("Foreign", location, types));
+    const std::string prefix = local ? "#" : "foreign.smpcat#";
+    const auto imported = xsmp::renderImportedDocument(dir.write(
+        "owner.smpcat",
+        catalogue(
+            "Owner", "local",
+            (local ? types : "")
+                + model(field("byId", prefix + location + ".Target")
+                        + field("byQualifiedName",
+                                prefix + location + ".IdentifierTarget")))));
+    const auto* expected =
+        local ? "IdentifierTarget" : "external.IdentifierTarget";
+    EXPECT_EQ(imported.warnings, std::vector<std::string>{});
+    for (const auto* name : {"byId", "byQualifiedName"})
+      EXPECT_NE(
+          imported.content.find(std::format("field {} {}", expected, name)),
+          std::string::npos)
+          << imported.content;
+  }
+  for (const auto* fragment : {"Shared", "external.Mode"}) {
+    SCOPED_TRACE(fragment);
+    const xsmp::ScratchDirectory dir;
+    dir.write(
+        "foreign.smpcat",
+        catalogue(
+            "Foreign", "external",
+            R"(<Type xsi:type="Types:Enumeration" Id="Shared" Name="Mode" Uuid="11111111-1111-1111-1111-111111111111"><Literal Id="external.Mode.ExternalValue" Name="ExternalValue" Value="1"/></Type>)"));
+    const auto* value =
+        R"(<Default xsi:type="Types:EnumerationValue" Value="1"/>)";
+    const auto imported = xsmp::renderImportedDocument(dir.write(
+        "owner.smpcat",
+        catalogue(
+            "Owner", "local",
+            R"(<Type xsi:type="Types:Enumeration" Id="Shared" Name="Mode" Uuid="22222222-2222-2222-2222-222222222222"><Literal Id="local.Mode.LocalValue" Name="LocalValue" Value="1"/></Type>)"
+                + model(field("externalValue",
+                              std::string("foreign.smpcat#") + fragment, value)
+                        + field("localValue", "#Shared", value)))));
+    EXPECT_EQ(imported.warnings, std::vector<std::string>{});
+    for (const auto* text :
+         {"field external.Mode externalValue = external.Mode.ExternalValue",
+          "field Mode localValue = Mode.LocalValue"})
+      EXPECT_NE(imported.content.find(text), std::string::npos)
+          << imported.content;
+  }
+}
+
+// A link is resolved in the document that it names, which can be this one.
+TEST(SmpImport, LinksResolveInTheDocumentTheyName) {
+  const xsmp::ScratchDirectory dir;
+  const auto catalogue = [](std::string_view name, std::string_view space,
+                            std::string_view types) {
+    return std::format(
+        R"(<Catalogue:Catalogue xmlns:Catalogue="http://www.ecss.nl/smp/2025/Smdl/Catalogue" xmlns:Types="http://www.ecss.nl/smp/2025/Core/Types" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xlink="http://www.w3.org/1999/xlink" Id="{0}" Name="{0}"><Namespace Id="{1}" Name="{1}">{2}</Namespace></Catalogue:Catalogue>)",
+        name, space, types);
+  };
+  dir.write(
+      "foreign.smpcat",
+      catalogue(
+          "Foreign", "external",
+          R"(<Type xsi:type="Types:String" Id="Shared" Name="LongText" Uuid="11111111-1111-1111-1111-111111111111" Length="32"/>)"));
+  const auto imported = xsmp::renderImportedDocument(dir.write(
+      "owner.smpcat",
+      catalogue(
+          "Owner", "local",
+          R"(<Type xsi:type="Types:String" Id="Shared" Name="ShortText" Uuid="22222222-2222-2222-2222-222222222222" Length="2"/><Type xsi:type="Catalogue:Model" Id="local.Device" Name="Device" Uuid="33333333-3333-3333-3333-333333333333"><Field Id="local.Device.externalValue" Name="externalValue"><Type xlink:href="foreign.smpcat#Shared"/></Field><Field Id="local.Device.localValue" Name="localValue"><Type xlink:href="#Shared"/></Field><Field Id="local.Device.selfValue" Name="selfValue"><Type xlink:href="owner.smpcat#Shared"/></Field></Type>)")));
+  EXPECT_EQ(imported.warnings, std::vector<std::string>{});
+  for (const auto* text :
+       {"field external.LongText externalValue", "field ShortText localValue",
+        "field local.ShortText selfValue"})
+    EXPECT_NE(imported.content.find(text), std::string::npos)
+        << imported.content;
+}
+
+// A relative link can be percent encoded, or be a `file:` URI. A link that
+// does not decode keeps its text, and another URI scheme names no file.
+TEST(SmpImport, LinksCanBeEncodedOrFileUris) {
+  const auto configuration = [](std::string_view name, std::string_view id,
+                                std::string_view content = {}) {
+    return std::format(
+        R"(<Configuration:Configuration xmlns:Configuration="http://www.ecss.nl/smp/2025/Smdl/Configuration" xmlns:xlink="http://www.w3.org/1999/xlink" Id="{}" Name="{}">{}</Configuration:Configuration>)",
+        id, name, content);
+  };
+  const auto render = [&](const xsmp::ScratchDirectory& dir,
+                          std::string_view href,
+                          std::string_view owner = "owner.smpcfg",
+                          std::set<std::string>* references = nullptr) {
+    return xsmp::renderImportedDocument(
+               dir.write(
+                   owner,
+                   configuration(
+                       "Owner", "OwnerId",
+                       std::format(
+                           R"(<Include><Configuration xlink:href="{}"/></Include>)",
+                           href))),
+               {.references = references})
+        .content;
+  };
+  const auto encoded = [](std::string_view file) {
+    std::string result;
+    for (const unsigned char c : file)
+      if (std::isalnum(c) || c == '/' || c == '.' || c == '-' || c == '_')
+        result += static_cast<char>(c);
+      else
+        result += std::format("%{:02X}", c);
+    return result;
+  };
+  for (const std::string file :
+       {"external config.smpcfg", "external#config.smpcfg",
+        "external%config.smpcfg", "éxternal.smpcfg", "external%20config.smpcfg",
+        "nested/external config.smpcfg"}) {
+    SCOPED_TRACE(file);
+    const xsmp::ScratchDirectory dir;
+    const auto target =
+        dir.write(file, configuration("ExternalConfig", "ConfigId"));
+    std::set<std::string> references;
+    EXPECT_NE(
+        render(dir, encoded(file) + "#ConfigId", "owner.smpcfg", &references)
+            .find("include ExternalConfig"),
+        std::string::npos);
+    EXPECT_TRUE(references.contains(target.filename().string()));
+    EXPECT_NE(render(dir, cursiv::pathToFileUri(target.string()) + "#ConfigId")
+                  .find("include ExternalConfig"),
+              std::string::npos);
+  }
+  for (const auto& [file, href] :
+       {std::pair{"external config.smpcfg", "external config.smpcfg"},
+        std::pair{"nested/external.smpcfg", "nested\\external.smpcfg"},
+        std::pair{"external%config.smpcfg", "external%config.smpcfg"},
+        std::pair{"elsewhere/external config.smpcfg",
+                  "external%20config.smpcfg"}}) {
+    SCOPED_TRACE(href);
+    const xsmp::ScratchDirectory dir;
+    dir.write(file, configuration("ExternalConfig", "ConfigId"));
+    EXPECT_NE(render(dir, std::string(href) + "#ConfigId")
+                  .find("include ExternalConfig"),
+              std::string::npos);
+  }
+  const xsmp::ScratchDirectory dir;
+  EXPECT_NE(render(dir, "owner%20source.smpcfg#OwnerId", "owner source.smpcfg")
+                .find("include Owner"),
+            std::string::npos);
+  dir.write("external.smpcfg", configuration("ExternalConfig", "ConfigId"));
+  for (const auto* href :
+       {"https://example.org/external.smpcfg",
+        "ftp://example.org/external.smpcfg", "custom:external.smpcfg",
+        "file:///external%ZZ.smpcfg"}) {
+    SCOPED_TRACE(href);
+    EXPECT_EQ(render(dir, href).find("include ExternalConfig"),
+              std::string::npos);
+  }
+}
+
+// An `Id` is written only when the export would not give it anyway.
+TEST(SmpImport, DefaultIdsAreLeftOut) {
+  const xsmp::ScratchDirectory dir;
+  const auto imported = xsmp::renderImportedDocument(dir.write(
+      "ids.smpcat",
+      R"(<Catalogue:Catalogue xmlns:Catalogue="http://www.ecss.nl/smp/2025/Smdl/Catalogue" xmlns:Types="http://www.ecss.nl/smp/2025/Core/Types" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xlink="http://www.w3.org/1999/xlink" Id="_Ids" Name="Ids"><Namespace Id="n" Name="n"><Type xsi:type="Catalogue:Model" Id="n.M" Name="M" Uuid="11111111-1111-1111-1111-111111111111"><Field Id="n.M.kept" Name="field"><Type xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Int32"/></Field><Operation Id="n.M.plain" Name="plain"/><Operation Id="n.M.read" Name="read"><Metadata xsi:type="Types:Attribute"><Type xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Attributes.Const"/></Metadata></Operation><Operation Id="n.M.call-Smp.Int32" Name="call"><Parameter Id="n.M.call-Smp.Int32.a" Name="a"><Type xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Int32"/></Parameter></Operation></Type></Namespace></Catalogue:Catalogue>)"));
+  for (const auto* id :
+       {"@id n.M.kept", "@id n.M.read", "@id n.M.call-Smp.Int32"})
+    EXPECT_NE(imported.content.find(id), std::string::npos) << id << '\n'
+                                                            << imported.content;
+  for (const auto* id : {"@id _Ids", "@id n\n", "@id n.M\n", "@id n.M.plain",
+                         "@id n.M.call-Smp.Int32.a"})
+    EXPECT_EQ(imported.content.find(id), std::string::npos) << id << '\n'
+                                                            << imported.content;
+}
+
+// In another schedule, a task `Id` comes before a qualified task name.
+TEST(SmpImport, ExplicitTaskIdsComeBeforeQualifiedNames) {
+  const xsmp::ScratchDirectory dir;
+  dir.write(
+      "flow.smpsed",
+      R"(<Schedule:Schedule xmlns:Schedule="http://www.ecss.nl/smp/2025/Smdl/Schedule" Id="Flow" Name="Flow"><Task Id="Flow.Second" Name="First"/><Task Id="id2" Name="Second"/></Schedule:Schedule>)");
+  for (const auto& [fragment, expected] :
+       {std::pair{"Flow.Second", "Flow.First"},
+        std::pair{"Flow.First", "Flow.First"},
+        std::pair{"id2", "Flow.Second"}}) {
+    SCOPED_TRACE(fragment);
+    const auto imported = xsmp::renderImportedDocument(dir.write(
+        "owner.smpsed",
+        std::format(
+            R"(<Schedule:Schedule xmlns:Schedule="http://www.ecss.nl/smp/2025/Smdl/Schedule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xlink="http://www.w3.org/1999/xlink" Id="Owner" Name="Owner"><Task Id="Root" Name="Root"><Activity Id="Root.Run" Name="Run" xsi:type="Schedule:ExecuteTask"><Task xlink:href="flow.smpsed#{}"/></Activity></Task></Schedule:Schedule>)",
+            fragment)));
+    EXPECT_EQ(imported.warnings, std::vector<std::string>{});
+    EXPECT_NE(imported.content.find(std::string("execute ") + expected + "\n"),
+              std::string::npos)
+        << imported.content;
+  }
+}
+
+// A link to a builtin type goes by its `Id` or its qualified name, whatever
+// its title, and never to a local type of the same name.
+TEST(SmpImport, BuiltinFragmentsDoNotDependOnTheTitle) {
+  for (const auto& [standard, fragment, title] :
+       std::initializer_list<std::array<std::string_view, 3>>{
+           {"ECSS_SMP_2020", "Smp.Services.IEventManager", "IEventManager"},
+           {"ECSS_SMP_2020", "Smp.Services.IEventManager", ""},
+           {"ECSS_SMP_2020", "Smp.Services.IEventManager", "WrongTitle"},
+           {"ECSS_SMP_2025", "Smp.Services.IEventManager", "IEventManager"},
+           {"ECSS_SMP_2025", "_smp2_Smp.xml_Smp.Services.IEventManager",
+            "WrongTitle"},
+           {"ECSS_SMP_2025", "_smp2_Smp.xml_Smp.Services.IEventManager", ""}}) {
+    SCOPED_TRACE(std::format("{} {} {}", standard, fragment, title));
+    const xsmp::ScratchDirectory dir;
+    const auto imported = xsmp::renderImportedDocument(dir.write(
+        "demo.smpcat",
+        std::format(
+            R"(<Catalogue:Catalogue xmlns:Catalogue="http://www.ecss.nl/smp/2019/Smdl/Catalogue" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xlink="http://www.w3.org/1999/xlink" Id="Demo" Name="Demo"><Namespace Name="demo"><Type xsi:type="Catalogue:Interface" Id="demo.IEventManager" Name="IEventManager" Uuid="22222222-2222-2222-2222-222222222222"/><Type xsi:type="Catalogue:Interface" Id="demo.IEvents" Name="IEvents" Uuid="11111111-1111-1111-1111-111111111111"><Base {} xlink:href="http://www.ecss.nl/smp/2019/Smdl#{}"/></Type></Namespace></Catalogue:Catalogue>)",
+            title.empty() ? "" : std::format(R"(xlink:title="{}")", title),
+            fragment)));
+    EXPECT_EQ(imported.warnings, std::vector<std::string>{});
+
+    xsmp::SmpProject project(standard);
+    const auto document = project.add("demo.xsmpcat", imported.content);
+    project.build(true);
+    EXPECT_EQ(errorsOf(*document), "");
+    const xsmp::Interface* derived = nullptr;
+    for (const auto* node : document->parseResult.nodes())
+      if (const auto* type = cursiv::ast_cast<xsmp::Interface>(node);
+          type && type->name == "IEvents")
+        derived = type;
+    ASSERT_NE(derived, nullptr) << imported.content;
+    ASSERT_EQ(derived->base.size(), 1);
+    const auto* target = derived->base.front().get();
+    ASSERT_NE(target, nullptr) << imported.content;
+    EXPECT_EQ(xsmp::qualifiedName(*target), "Smp.Services.IEventManager");
+    EXPECT_TRUE(std::string_view(target->getDocument()->uri)
+                    .ends_with(standard == "ECSS_SMP_2020"
+                                   ? "/ecss.smp%40ECSS_SMP_2020.xsmpcat"
+                                   : "/ecss.smp.l1%40ECSS_SMP_2025.xsmpcat"))
+        << target->getDocument()->uri;
   }
 }
 

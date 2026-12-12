@@ -3,8 +3,13 @@
 
 #include <algorithm>
 #include <cursiv/hierarchy/TypeHierarchyProvider.hpp>
+#include <cursiv/syntax-tree/CstUtils.hpp>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <xsmp/Builtins.hpp>
+#include <xsmp/ast.hpp>
+#include <xsmp/utils/TreeUtils.hpp>
 
 #include "support/LspTestSupport.hpp"
 
@@ -14,6 +19,13 @@ bool hasItem(const std::vector<::lsp::TypeHierarchyItem>& items,
              std::string_view name) {
   return std::ranges::any_of(
       items, [&](const auto& item) { return item.name == name; });
+}
+
+// What identifies an item: its name, document and name range.
+auto key(const ::lsp::TypeHierarchyItem& item) {
+  const auto& range = item.selectionRange;
+  return std::tuple(item.name, item.uri.toString(), range.start.line,
+                    range.start.character, range.end.line, range.end.character);
 }
 
 }  // namespace
@@ -115,42 +127,101 @@ TEST(XsmpcatTypeHierarchyProvider, NumericBasesKindsDetailsAndDeprecatedTags) {
   EXPECT_EQ(children.front().tags->front(), ::lsp::SymbolTag::Deprecated);
 }
 
-TEST(XsmpcatTypeHierarchyProvider, SubtypesIncludeArrayAndValueReferenceUses) {
-  auto ws = xsmp::xsmpcatWorkspace();
+TEST(XsmpcatTypeHierarchyProvider,
+     OnlyDirectInheritanceAppearsInEitherDirection) {
+  auto world = xsmp::xsmpcatWorkspace();
   const std::string text =
-      "catalogue c\nnamespace n { primitive Int32 "
-      "array Values = Int32[2] using IntPointer = Int32* }\n";
-  const auto document = xsmp::parse(ws, "xsmpcat", text);
+      "catalogue c namespace n { primitive Int32 integer Count extends Int32 "
+      "array Values = Int32[2] using Pointer = Int32* "
+      "interface I {} interface J extends I, I {} "
+      "class Base {} class Child extends Base { field Base member } "
+      "model M implements I {} service S implements I {} }";
+  const auto document = xsmp::parse(world, "xsmpcat", text);
   ASSERT_TRUE(document->parseResult.accepted);
-  const auto item =
-      ws.language("xsmpcat").typeHierarchyProvider->prepareTypeHierarchy(
-          *document, cursiv::toLsp(document->textDocument().positionAt(
-                         static_cast<cursiv::TextOffset>(text.find("Int32")))));
-  ASSERT_EQ(item.size(), 1U);
-  const auto children =
-      ws.language("xsmpcat").typeHierarchyProvider->subtypes(item.front());
-  ASSERT_EQ(children.size(), 2U);
-  EXPECT_EQ(children[0].name, "Values");
-  EXPECT_EQ(children[0].kind, ::lsp::SymbolKind::Array);
-  EXPECT_EQ(children[0].detail, "Int32[2]");
-  EXPECT_EQ(children[1].name, "IntPointer");
-  EXPECT_EQ(children[1].detail, "Int32*");
+  const auto& provider = *world.language("xsmpcat").typeHierarchyProvider;
+  const auto children = [&](std::string_view needle,
+                            std::vector<std::string> expected) {
+    const auto items = provider.prepareTypeHierarchy(
+        *document,
+        cursiv::toLsp(document->textDocument().positionAt(text.find(needle))));
+    ASSERT_EQ(items.size(), 1u);
+    std::vector<std::string> names;
+    for (const auto& child : provider.subtypes(items.front())) {
+      EXPECT_TRUE(hasItem(provider.supertypes(child), items.front().name));
+      names.push_back(child.name);
+    }
+    std::ranges::sort(names);
+    EXPECT_EQ(names, expected);
+  };
+  children("Int32", {"Count"});
+  children("I {}", {"J", "M", "S"});
+  children("Base {}", {"Child"});
+  for (const auto name : {"Values", "Pointer"}) {
+    const auto items = provider.prepareTypeHierarchy(
+        *document,
+        cursiv::toLsp(document->textDocument().positionAt(text.find(name))));
+    ASSERT_EQ(items.size(), 1u);
+    EXPECT_TRUE(provider.supertypes(items.front()).empty());
+  }
 }
 
-TEST(XsmpcatTypeHierarchyProvider, ArrayAndValueReferenceGoUpToWhatTheyUse) {
+// An item names the document that declares the type, whether it is prepared
+// from the declaration, from a reference in another file or from a builtin.
+TEST(XsmpcatTypeHierarchyProvider, ItemsNameTheDeclaringDocument) {
   auto ws = xsmp::xsmpcatWorkspace();
-  const std::string text =
-      "catalogue c\nnamespace n { primitive Item array Ar = Item[2] using Rf = "
-      "Item* }\n";
-  const auto document = xsmp::parse(ws, "xsmpcat", text);
+  ws.registerLanguage(xsmp::createXsmpprojectServices(ws.shared()));
+  xsmp::loadXsmpcatBuiltins(ws.shared());
+  (void)xsmp::parse(ws, "xsmpproject",
+                    "project 'Hierarchy' using 'ECSS_SMP_2025'\nsource '.'\n",
+                    "file:///hierarchy/xsmp.project");
+  const std::string baseText =
+      "catalogue BaseTypes\nnamespace demo { public class Base {} }\n";
+  const std::string derivedText =
+      "catalogue DerivedTypes\nnamespace other {\n"
+      " public class Derived extends demo.Base {}\n"
+      " public integer Count extends Int32\n}\n";
+  const auto base =
+      xsmp::parse(ws, "xsmpcat", baseText, "file:///hierarchy/base.xsmpcat");
+  const auto derived = xsmp::parse(ws, "xsmpcat", derivedText,
+                                   "file:///hierarchy/derived.xsmpcat");
   const auto& provider = *ws.language("xsmpcat").typeHierarchyProvider;
-  for (const std::string_view name : {"Ar", "Rf"}) {
-    const auto items = provider.prepareTypeHierarchy(
-        *document, cursiv::toLsp(document->textDocument().positionAt(
-                       static_cast<cursiv::TextOffset>(text.find(name)))));
-    ASSERT_EQ(items.size(), 1u);
-    const auto supers = provider.supertypes(items.front());
-    ASSERT_EQ(supers.size(), 1u) << name;
-    EXPECT_EQ(supers.front().name, "Item");
-  }
+  const auto prepare = [&](const cursiv::Document& document,
+                           std::string_view text, std::string_view needle) {
+    return provider.prepareTypeHierarchy(
+        document, cursiv::toLsp(document.textDocument().positionAt(
+                      static_cast<cursiv::TextOffset>(text.find(needle)))));
+  };
+
+  const auto declaration = prepare(*base, baseText, "Base {}");
+  ASSERT_EQ(declaration.size(), 1U);
+  EXPECT_EQ(declaration[0].uri.toString(), base->uri);
+  const auto children = provider.subtypes(declaration[0]);
+  ASSERT_EQ(children.size(), 1U);
+  EXPECT_EQ(children[0].name, "Derived");
+  EXPECT_EQ(children[0].uri.toString(), derived->uri);
+  const auto reference = prepare(*derived, derivedText, "Base {}");
+  ASSERT_EQ(reference.size(), 1U);
+  EXPECT_EQ(key(reference[0]), key(declaration[0]));
+
+  const xsmp::Integer* count = nullptr;
+  for (const auto* node : xsmp::descendantsOf(*derived->parseResult.value))
+    if (const auto* found = cursiv::ast_cast<xsmp::Integer>(node))
+      count = found;
+  ASSERT_TRUE(count && count->primitiveType && count->primitiveType->get());
+  const auto& primitive = *count->primitiveType->get();
+  const auto* builtin = primitive.getDocument();
+  ASSERT_NE(builtin, nullptr);
+  EXPECT_TRUE(builtin->uri.starts_with("xsmp:")) << builtin->uri;
+  const auto name = cursiv::findNodeForProperty(primitive, "name");
+  const auto builtinItems = provider.prepareTypeHierarchy(
+      *builtin,
+      cursiv::toLsp(builtin->textDocument().positionAt(name.begin())));
+  ASSERT_EQ(builtinItems.size(), 1U);
+  const auto integer = prepare(*derived, derivedText, "Int32");
+  ASSERT_EQ(integer.size(), 1U);
+  EXPECT_EQ(key(integer[0]), key(builtinItems[0]));
+  std::vector<std::string> local;
+  for (const auto& child : provider.subtypes(integer[0]))
+    if (child.uri.toString() == derived->uri) local.push_back(child.name);
+  EXPECT_EQ(local, std::vector<std::string>{"Count"});
 }

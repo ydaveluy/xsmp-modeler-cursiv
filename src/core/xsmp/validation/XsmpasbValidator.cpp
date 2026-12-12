@@ -78,7 +78,7 @@ void XsmpasbValidator::checkEventLink(
 void XsmpasbValidator::checkFieldLink(
     const FieldLink& node, cursiv::ValidationAcceptor& accept) const {
   checkRelativePaths(node, accept);
-  checkFieldConnection(node, node.ownerPath, node.clientPath, accept);
+  checkFieldConnection(node.ownerPath, node.clientPath, accept);
 }
 
 void XsmpasbValidator::checkInterfaceLink(

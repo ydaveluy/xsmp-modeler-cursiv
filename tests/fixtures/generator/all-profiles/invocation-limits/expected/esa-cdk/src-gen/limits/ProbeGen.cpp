@@ -43,6 +43,12 @@ void ProbeGen::Publish(::Smp::IPublication* receiver) {
 
     // WARNING: Operation normal is not invokable: it has no @View attribute.
 
+    // WARNING: Operation read is not invokable: overloaded operation names cannot be distinguished by Smp::IRequest.
+
+    // WARNING: Operation read is not invokable: overloaded operation names cannot be distinguished by Smp::IRequest.
+
+    // WARNING: Operation set is not invokable: it has no @View attribute.
+
     dynamic_cast<::limits::Probe*>(this)->DoPublish(receiver);
 }
 

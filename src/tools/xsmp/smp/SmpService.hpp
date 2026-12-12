@@ -3,8 +3,11 @@
 #include <cursiv/services/SharedCoreServices.hpp>
 #include <cursiv/utils/Cancellation.hpp>
 #include <cursiv/workspace/Document.hpp>
+#include <cursiv/workspace/WorkspaceFolder.hpp>
 #include <filesystem>
+#include <functional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -71,6 +74,13 @@ struct MirrorRefreshResult {
 // that re-reads a mirror when its source XML changes. Project and XML updates
 // refresh the mirrors through the installed document builder.
 void installSmpWorkspaceManager(cursiv::SharedCoreServices& shared);
+
+// Scans selected project sources while keeping all folders available for
+// XLinks.
+void initializeProjectWorkspace(
+    cursiv::SharedCoreServices& shared,
+    std::span<const cursiv::WorkspaceFolder> folders,
+    const std::function<bool(std::string_view)>& selected);
 
 // The mirrors added, changed or removed since the last call, including the ones
 // of the initial workspace loading.

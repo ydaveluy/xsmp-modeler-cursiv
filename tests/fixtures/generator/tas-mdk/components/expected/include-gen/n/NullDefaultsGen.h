@@ -39,7 +39,7 @@ class NullDefaultsGen: public ::TasMdk::Model
 {
     friend class ::n::NullDefaults;
 
-    virtual void ping(::Smp::Int32* a = nullptr, ::Smp::Int32 b = 2, ::Smp::Int32* c = nullptr, ::Smp::Char8 d = '\0')=0;
+    virtual void ping(::Smp::Int32* a = nullptr, ::Smp::Int32 b = 2, ::Smp::Int32* c = nullptr, ::Smp::Char8 d = '\000')=0;
 
     // ------------------------------------------------------------------------------------
     // ------------------------- Constructors/Destructor -------------------------
@@ -136,7 +136,7 @@ void NullDefaultsGen::PopulateRequestHandlers(
                 has_c = storage_c.GetType() != ::Smp::PrimitiveTypeKind::PTK_None;
                 if (has_c) { p_c = static_cast<::Smp::Int32>(storage_c); }
             }
-            ::Smp::Char8 p_d{'\0'};
+            ::Smp::Char8 p_d{'\000'};
             ::TasMdk::Request::initParameter(p_d, request, "d", ::Smp::PrimitiveTypeKind::PTK_Char8, true);
 
             /// Invoke ping

@@ -1,7 +1,4 @@
 schedule <Root = "R"> Docs
-/**
- * @id Docs.T
- */
 task T
 {
     /**

@@ -100,6 +100,8 @@ TEST(XsmpCodeActionProvider, MissingUuidTakesItsOwnLineInTheDocComment) {
   // on several, then on a line of its own.
   check("  struct S {}", "  /** @uuid U */\n  struct S {}");
   check("\tstruct S {}", "\t/** @uuid U */\n\tstruct S {}");
+  check("/** a */\nstruct S {}", "/** a\n * @uuid U\n */\nstruct S {}");
+  check(" /** a */\n struct S {}", " /** a\n  * @uuid U\n  */\n struct S {}");
   check("  /** a */\n  struct S {}",
         "  /** a\n   * @uuid U\n   */\n  struct S {}");
   check("  /** a\n      b */\n  struct S {}",

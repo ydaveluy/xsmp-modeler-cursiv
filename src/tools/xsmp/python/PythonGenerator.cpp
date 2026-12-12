@@ -9,10 +9,6 @@
 
 namespace xsmp {
 
-namespace {
-
-// `name` as a Python name: a keyword of Python takes a `_` before it, as it
-// would not import. An XSMP name starts with a letter, so that cannot collide.
 std::string pythonName(std::string_view name) {
   static constexpr std::array<std::string_view, 35> keywords{
       "False",  "None",   "True",    "and",      "as",       "assert", "async",
@@ -23,6 +19,8 @@ std::string pythonName(std::string_view name) {
   return (std::ranges::binary_search(keywords, name) ? "_" : "")
          + std::string(name);
 }
+
+namespace {
 
 // The folders from the catalogue down to `element`.
 std::filesystem::path qualifiedPath(const NamedElement& element) {

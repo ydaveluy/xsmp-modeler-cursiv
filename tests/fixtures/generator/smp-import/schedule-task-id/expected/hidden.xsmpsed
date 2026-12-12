@@ -1,6 +1,3 @@
-/**
- * @id Hidden
- */
 schedule <Root = "R"> Hidden
 /**
  * @id Child

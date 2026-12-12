@@ -4,6 +4,10 @@
 
 namespace xsmp {
 
+// Whether a field of a component is a `TasMdk` field object, not a plain
+// member: an input, an output, or one with a TAS MDK attribute.
+[[nodiscard]] bool isTasMdkField(const Field& field);
+
 // The C++ generator of the "tas-mdk" profile. Its output builds with a C++11
 // compiler that may not know `__has_include`, so it includes `Smp/Version.h`
 // without testing for it.
@@ -127,8 +131,6 @@ class TasMdkGenerator final : public GapPatternCppGenerator {
                                   const Component& type,
                                   bool gen) const override;
 
-  // Whether a field of a component is a `TasMdk` field object, not a plain
-  // member: an input, an output, or one with a TAS MDK attribute.
   [[nodiscard]] bool isCdkField(const Field& field) const override;
 
   [[nodiscard]] std::vector<Include> headerIncludesField(

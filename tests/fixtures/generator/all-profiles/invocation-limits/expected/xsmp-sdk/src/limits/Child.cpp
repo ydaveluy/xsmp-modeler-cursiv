@@ -28,4 +28,8 @@ void Child::DoDisconnect() {
     // TODO
     return 0;
 }
+
+void Child::set(const ::Smp::Int32 value) {
+    // TODO
+}
 } // namespace limits

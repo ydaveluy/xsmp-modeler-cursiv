@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <regex>
+#include <string>
+#include <utility>
 #include <xsmp/Builtins.hpp>
 #include <xsmp/Json.hpp>
 #include <xsmp/utils/XsmpUtils.hpp>
@@ -150,6 +152,25 @@ TEST(XsmpcatCompletionProvider, FieldTypeCompletesFromScope) {
           .assertion = [](const ::lsp::CompletionList& completion) {
             EXPECT_TRUE(xsmp::hasLabel(completion, "Bool"));
           }});
+}
+
+TEST(XsmpcatCompletionProvider, OnlyStaticFieldsTakeTheirOwnerType) {
+  for (const auto& [field, offered] :
+       {std::pair{"field ", false}, std::pair{"@Static field ", true}}) {
+    auto ws = xsmp::xsmpcatWorkspace();
+    xsmp::loadXsmpcatBuiltins(ws.shared());
+    (void)cursiv::test::expectCompletion(
+        ws.language("xsmpcat"),
+        cursiv::test::ExpectedCompletionCallback{
+            .text = std::string{"catalogue c\nnamespace n\n{\n"
+                                "  public class Base { field Self s }\n"
+                                "  public class Self extends Base { "}
+                    + field + "<|> }\n}\n",
+            .assertion = [&](const ::lsp::CompletionList& completion) {
+              EXPECT_EQ(xsmp::hasLabel(completion, "Self"), offered) << field;
+              EXPECT_EQ(xsmp::hasLabel(completion, "Base"), offered) << field;
+            }});
+  }
 }
 
 TEST(XsmpcatCompletionProvider, TypeSnippetsContainFreshUuids) {

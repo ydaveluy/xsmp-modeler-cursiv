@@ -1,6 +1,3 @@
-/**
- * @id wiring
- */
 assembly <Root = "main"> wiring
 Root: demo.Root
 {

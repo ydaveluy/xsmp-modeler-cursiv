@@ -13,8 +13,8 @@
         <Type xlink:title="Int32" xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Int32" />
         <AttachedField xlink:title="countState" xlink:href="#demo.Root.countState" />
       </Property>
-      <Operation Id="demo.Root.apply-Int32" Name="apply" Visibility="public">
-        <Parameter Id="demo.Root.apply-Int32.value" Name="value" Direction="in">
+      <Operation Id="demo.Root.apply-Smp.Int32" Name="apply" Visibility="public">
+        <Parameter Id="demo.Root.apply-Smp.Int32.value" Name="value" Direction="in">
           <Type xlink:title="Int32" xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Int32" />
         </Parameter>
       </Operation>

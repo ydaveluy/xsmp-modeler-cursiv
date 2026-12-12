@@ -33,6 +33,9 @@ public:
     ::Smp::Int32 calculate(::Smp::Int32 value) override;
     ::Smp::Int32 calculate(::Smp::Float64 value) override;
     ::Smp::Int32 normal(::Smp::Int32 value) override;
+    ::Smp::Int32 read() override;
+    ::Smp::Int32 read() const override;
+    void set(::Smp::Int32 value) override;
 };
 } // namespace limits
 

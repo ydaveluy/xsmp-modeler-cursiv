@@ -120,17 +120,43 @@ std::string dateMetadataText(std::string_view text) {
   return isoDateTime(whole, (value - whole).count(), 3);
 }
 
-// The shortest text that reads back as the same value, as `xs:double` spells
-// it.
+// The shortest text that reads back as the same value, spelt as a JavaScript
+// number: fixed from 1e-6 up to 1e21, else with an exponent such as `1.5e-7`.
 std::string real(double value) {
   if (std::isnan(value)) return "NaN";
   if (std::isinf(value)) return value < 0 ? "-INF" : "INF";
-  char buffer[128];
+  if (value == 0) return "0";
+  char buffer[64];
   const auto result =
-      std::to_chars(std::begin(buffer), std::end(buffer), value);
+      std::to_chars(std::begin(buffer), std::end(buffer), std::abs(value),
+                    std::chars_format::scientific);
   if (result.ec != std::errc{})
     throw std::runtime_error("Cannot render SMP floating-point value");
-  return {buffer, result.ptr};
+  const std::string_view scientific(buffer, result.ptr);
+  const auto e = scientific.find('e');
+  std::string digits;
+  for (const auto c : scientific.substr(0, e))
+    if (c != '.') digits += c;
+  auto exponent = 0;
+  const auto sign = scientific[e + 1];
+  std::from_chars(scientific.data() + e + 2, result.ptr, exponent);
+  if (sign == '-') exponent = -exponent;
+  // The count of digits before the decimal point.
+  const auto point = exponent + 1;
+  const auto count = static_cast<int>(digits.size());
+  std::string text = value < 0 ? "-" : "";
+  if (point > 21 || point <= -6) {
+    text += digits.front();
+    if (count > 1) text += "." + digits.substr(1);
+    text += (sign == '-' ? "e-" : "e+") + std::to_string(std::abs(exponent));
+  } else if (point <= 0) {
+    text += "0." + std::string(-point, '0') + digits;
+  } else if (point >= count) {
+    text += digits + std::string(point - count, '0');
+  } else {
+    text += digits.substr(0, point) + "." + digits.substr(point);
+  }
+  return text;
 }
 
 // The copyright notice of the document, as an XML comment.
@@ -238,19 +264,31 @@ struct Writer {
   }
 
   // The XML `Id` of a node: its `@id` tag, else its qualified name. An
-  // Operation adds the type of each parameter, which tells overloads apart, and
-  // a Parameter adds its name to the `Id` of its Operation. A Catalogue starts
-  // with `_`.
+  // Operation adds what tells its C++ overloads apart: the qualified type and
+  // mode of each parameter, and `--const-method`. A Parameter adds its name to
+  // the `Id` of its Operation. A Catalogue starts with `_`.
   std::string id(const AstNode& node) const {
     auto explicitId = tag(node, "id");
     if (!explicitId.empty()) return explicitId;
     auto result = qualifiedName(node);
-    if (const auto* op = as<Operation>(&node); op && !op->parameter.empty()) {
-      for (const auto* parameter : op->parameter)
-        result +=
-            "-"
-            + (parameter->type.get() ? std::string(parameter->type.get()->name)
-                                     : std::string{});
+    if (const auto* op = as<Operation>(&node)) {
+      // A type name has no `-`, so the markers cannot clash with one.
+      for (const auto* parameter : op->parameter) {
+        if (!parameter) continue;
+        const auto* type = parameter->type.get();
+        const auto byPointer = isByPointer(*parameter);
+        const auto byReference = isByReference(*parameter);
+        result += "-"
+                  + (type ? qualifiedName(*type)
+                          : std::string(parameter->type.refText));
+        if ((byPointer || byReference) && isConst(*parameter))
+          result += "--const";
+        if (byPointer)
+          result += "--ptr";
+        else if (byReference)
+          result += "--ref";
+      }
+      if (isConst(*op)) result += "--const-method";
     }
     if ((as<Parameter>(&node) || as<ReturnParameter>(&node)) && node.parent) {
       auto name = nodeName(node);
@@ -494,8 +532,10 @@ struct Writer {
       case PTK::Bool:
         return value->boolean ? "true" : "false";
       case PTK::Char8:
-        return "'" + cppEscaped(value->text, '\'') + "'";
+        return cppCharacter(value->text);
       case PTK::String8:
+        if (const auto* literal = as<StringLiteral>(expr))
+          return cppString(*literal);
         return "\"" + cppEscaped(value->text) + "\"";
       case PTK::Enum:
         if (!value->literal)
@@ -797,11 +837,9 @@ struct Writer {
     if (auto* v = as<AttributeType>(&n)) {
       typeHeader(xml, *v, "Types:AttributeType");
       ref(xml, "Type", v->type);
-      if (!v->default_)
-        throw std::runtime_error("The attribute type '" + id(*v)
-                                 + "' has no default value, which SMP XML "
-                                   "requires");
-      expression(xml.append_child("Default"), v->default_, v->type.get());
+      // Without one, the document does not meet the schema: the smp tool warns.
+      if (v->default_)
+        expression(xml.append_child("Default"), v->default_, v->type.get());
       attribute(xml, "AllowMultiple",
                 hasTag(*v, "allowMultiple") ? "true" : "false");
       for (const auto& usage : docTagRanges(*v, "usage"))

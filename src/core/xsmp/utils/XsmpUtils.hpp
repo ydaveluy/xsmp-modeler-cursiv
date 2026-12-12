@@ -37,11 +37,8 @@ namespace xsmp {
                                          std::string_view parentQualifiedName,
                                          const Type* base);
 
-/// True when `other` recursively contains `parent` by value: `other` is
-/// `parent` itself, an Array whose item type recursively contains it, or a
-/// Structure (Class/Exception included) with a Field or a base that recursively
-/// contains it. Used to reject a Field/Array whose type embeds its own
-/// enclosing Structure/Array by value (infinite size).
+/// True when a value of `other` contains a value of `parent`: `other` is
+/// `parent`, or its item type, base or a non-static field contains it.
 [[nodiscard]] bool isRecursiveType(const Type* parent, const Type* other);
 
 /// True when `text` is a canonical `8-4-4-4-12` hexadecimal UUID (no version/
@@ -100,6 +97,10 @@ enum class Visibility : std::uint8_t { Public, Protected, Private };
 [[nodiscard]] constexpr bool isVisibilityModifier(std::string_view m) noexcept {
   return m == "private" || m == "protected" || m == "public";
 }
+
+// Whether `node` is written with the modifier `text`.
+[[nodiscard]] bool hasModifier(const VisibilityElement& node,
+                               std::string_view text);
 
 [[nodiscard]] constexpr bool isAccessKind(std::string_view m) noexcept {
   return m == "readWrite" || m == "readOnly" || m == "writeOnly";
@@ -189,9 +190,10 @@ template <typename T>
 // NativeType or a ValueType; the other elements are pointers when their type
 // is a Component or an Interface. Except on an Association,
 // `@Attributes.ByReference` turns that default off.
-/// What tells overloads apart: the name of `member` and, for an Operation, the
-/// type, const, pointer and reference qualifiers of each parameter.
-[[nodiscard]] std::string getSignature(const NamedElement& member);
+/// What tells C++ overloads apart: the name of `member` and, for an Operation,
+/// its parameters and, with `memberConst`, the const of a non-static method.
+[[nodiscard]] std::string getSignature(const NamedElement& member,
+                                       bool memberConst = true);
 
 [[nodiscard]] bool isByPointer(const Parameter& element);
 [[nodiscard]] bool isByPointer(const ReturnParameter& element);
@@ -223,6 +225,16 @@ template <typename T>
 /// `\0` unless a digit follows. An XSMP literal reads the same.
 [[nodiscard]] std::string cppEscaped(std::string_view text,
                                      char delimiter = '"');
+
+/// The C++ spelling of a string `literal`, part by part as the catalogue
+/// writes it: `\x` takes two digits there and every digit in C++, so a `\xHH`
+/// becomes three-digit octal, an escape C++ does not know becomes its
+/// character, and other text is written as `cppEscaped` does.
+[[nodiscard]] std::string cppString(const StringLiteral& literal);
+
+/// The C++ character literal of a Char8 `value`: printable ASCII as it is, with
+/// `\\`, `\'` and `\"` escaped, and any other character in three-digit octal.
+[[nodiscard]] std::string cppCharacter(std::string_view value);
 
 /// The non-static, effectively-public Fields of `structure`, base chain first
 /// (recursively) then `structure`'s own: the fields a collection literal

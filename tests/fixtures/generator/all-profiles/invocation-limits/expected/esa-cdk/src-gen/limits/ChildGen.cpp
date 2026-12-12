@@ -35,6 +35,8 @@ void ChildGen::Publish(::Smp::IPublication* receiver) {
 
     // WARNING: Operation fresh is not invokable: it has no @View attribute.
 
+    // WARNING: Operation set is not invokable: it has no @View attribute.
+
     dynamic_cast<::limits::Child*>(this)->DoPublish(receiver);
 }
 

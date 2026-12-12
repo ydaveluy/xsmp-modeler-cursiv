@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <iterator>
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
@@ -11,6 +10,7 @@
 #include <cursiv/workspace/WorkspaceManager.hpp>
 #include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -19,10 +19,11 @@
 #include <sstream>
 #include <string>
 #include <tuple>
+#include <unordered_set>
 #include <vector>
-#include <xsmp/Extension.hpp>
 #include <xsmp/CliWorkspace.hpp>
 #include <xsmp/DocumentGenerator.hpp>
+#include <xsmp/Extension.hpp>
 #include <xsmp/Json.hpp>
 #include <xsmp/ProjectCreation.hpp>
 #include <xsmp/tas-mdk/TasMdkContribution.hpp>
@@ -529,80 +530,57 @@ std::vector<cursiv::WorkspaceFolder> discoverFolders(
   return result;
 }
 
-// What the closure of a project needs of its descriptor.
-struct Descriptor {
-  std::string name;
-  std::vector<std::string> dependencies;
-};
-
-// The `xsmp.project` of `folder`. Nothing when it cannot be read or holds no
-// project.
-std::optional<Descriptor> readDescriptor(
-    const xsmp::XsmpSharedCoreServices& shared,
-    const cursiv::WorkspaceFolder& folder) {
-  const auto uri = folder.uri + "/xsmp.project";
-  const auto path = cursiv::fileUriToPath(uri);
-  if (!path) return std::nullopt;
-  std::string text;
-  try {
-    text = xsmp::readText(*path);
-  } catch (const std::runtime_error&) {
-    return std::nullopt;
-  }
-  const auto document = shared.documentFactory->fromString(text, uri);
-  const auto* project =
-      cursiv::ast_cast<xsmp::Project>(document->parseResult.value);
-  if (!project) return std::nullopt;
-  Descriptor descriptor{.name = std::string(project->name), .dependencies = {}};
-  for (const auto* element : project->elements)
-    if (const auto* dependency = cursiv::ast_cast<xsmp::Dependency>(element))
-      descriptor.dependencies.emplace_back(dependency->project.refText);
-  return descriptor;
+void requireUtf8(std::string_view text, std::string_view uri) {
+  if (xsmp::utf8Length(text) != text.size())
+    throw cursiv::UsageError(
+        "File '" + cursiv::fileUriToPath(uri).value_or(std::string(uri))
+        + "' is not valid UTF-8. Save it as UTF-8 before running the CLI.");
 }
 
-// The folders of the projects that `isTarget` selects and of their
-// dependencies, found by reading the descriptors alone, so that the other
-// projects of a large workspace are not loaded. Without a target, there is
-// nothing to load.
-template <class IsTarget>
-std::vector<cursiv::WorkspaceFolder> closureFolders(
-    const xsmp::XsmpSharedCoreServices& shared,
-    const std::vector<cursiv::WorkspaceFolder>& folders,
-    const IsTarget& isTarget) {
-  struct Selectable : Descriptor {
-    bool selected = false;
-  };
-
-  std::vector<Selectable> descriptors;
-  std::vector<std::size_t> pending;
+// Index the descriptors before reading sources so nested projects retain
+// ownership.
+std::map<std::string, std::string> loadProjectWorkspace(
+    xsmp::XsmpSharedCoreServices& shared,
+    std::span<const cursiv::WorkspaceFolder> folders,
+    const std::string& targetUri, std::string_view targetName) {
+  std::map<std::string, std::string> unreadable;
+  std::vector<cursiv::Document*> descriptors;
   for (const auto& folder : folders) {
-    auto& entry = descriptors.emplace_back();
-    auto descriptor = readDescriptor(shared, folder);
-    if (!descriptor) continue;
-    static_cast<Descriptor&>(entry) = std::move(*descriptor);
-    if (isTarget(folder, entry.name)) {
-      entry.selected = true;
-      pending.push_back(descriptors.size() - 1);
+    const auto uri = folder.uri + "/xsmp.project";
+    try {
+      auto text = shared.fileSystemProvider->readFile(uri);
+      requireUtf8(text, uri);
+      auto document = shared.documents->createDocument(uri, std::move(text));
+      descriptors.push_back(document.get());
+    } catch (const cursiv::FileSystemError& error) {
+      unreadable.emplace(uri, error.what());
+    } catch (const cursiv::UsageError& error) {
+      unreadable.emplace(uri, error.what());
     }
   }
+  if (const auto it = unreadable.find(targetUri); it != unreadable.end())
+    throw cursiv::UsageError(it->second);
+  shared.documentBuilder->build(descriptors, {.validation = true});
 
-  // A name held by several projects selects them all, for the validation to
-  // report it.
-  while (!pending.empty()) {
-    const auto dependencies = descriptors[pending.back()].dependencies;
-    pending.pop_back();
-    for (const auto& name : dependencies)
-      for (std::size_t index = 0; index < descriptors.size(); ++index)
-        if (descriptors[index].name == name && !descriptors[index].selected) {
-          descriptors[index].selected = true;
-          pending.push_back(index);
-        }
-  }
-
-  std::vector<cursiv::WorkspaceFolder> result;
-  for (std::size_t index = 0; index < descriptors.size(); ++index)
-    if (descriptors[index].selected) result.push_back(folders[index]);
-  return result;
+  const auto targetDoc = shared.documents->getDocument(targetUri);
+  const auto* target =
+      targetDoc ? cursiv::ast_cast<xsmp::Project>(targetDoc->parseResult.value)
+                : shared.projectManager->getProjectByName(targetName);
+  const auto projects = target ? shared.projectManager->getDependencies(*target)
+                               : std::unordered_set<const xsmp::Project*>{};
+  for (const auto& [uri, message] : unreadable)
+    if (projects.contains(shared.projectManager->getProject(uri)))
+      throw cursiv::UsageError(message);
+  xsmp::initializeProjectWorkspace(shared, folders, [&](std::string_view uri) {
+    if (cursiv::uriFileName(uri) == "xsmp.project") {
+      const auto doc = shared.documents->getDocument(uri);
+      return doc
+             && projects.contains(
+                 cursiv::ast_cast<xsmp::Project>(doc->parseResult.value));
+    }
+    return projects.contains(shared.projectManager->getProject(uri));
+  });
+  return unreadable;
 }
 
 // `xsmp new project`: takes the name, parent, profile, tools and settings from
@@ -900,24 +878,29 @@ int run(const Options& options) {
   }
 
   auto shared = createServices(options);
-  const auto input = absolutePath(options.path);
+  auto input = absolutePath(options.path);
   // With `--workspace-root`, a path that does not exist can be a project name.
-  if (!fs::exists(input) && options.workspace.empty())
+  const bool named = !fs::exists(input);
+  if (named && options.workspace.empty())
     throw cursiv::UsageError("Path does not exist: " + input.string());
-  const auto directory = fs::is_directory(input);
+  const auto directory = !named && fs::is_directory(input);
   if (directory && !fs::is_regular_file(input / "xsmp.project"))
     throw cursiv::UsageError("Directory '" + options.path
                              + "' does not contain an 'xsmp.project' file.");
+  if (!named)
+    input = directory ? fs::canonical(input)
+                      : fs::canonical(input.parent_path()) / input.filename();
   const auto inputExtension = input.extension().string();
-  // Without a workspace root, an SMP file does not look for a project above it.
-  const auto standaloneXml =
-      !directory && options.workspace.empty()
+  const bool xmlInput =
+      !directory
       && (inputExtension == ".smpcat" || inputExtension == ".smpcfg"
           || inputExtension == ".smpasb" || inputExtension == ".smplnk"
           || inputExtension == ".smpsed");
+  const auto standaloneXml = xmlInput && options.workspace.empty();
 
   auto projectDirectory = directory ? input : input.parent_path();
-  if (!directory && !standaloneXml && input.filename() != "xsmp.project") {
+  if (!named && !directory && !standaloneXml
+      && input.filename() != "xsmp.project") {
     for (auto ancestor = projectDirectory; !ancestor.empty();
          ancestor = ancestor.parent_path()) {
       if (fs::is_regular_file(ancestor / "xsmp.project")) {
@@ -929,135 +912,78 @@ int run(const Options& options) {
   }
 
   const auto hasProject =
-      fs::is_regular_file(projectDirectory / "xsmp.project");
+      !named && fs::is_regular_file(projectDirectory / "xsmp.project");
   // By default the parent of the project, so that sibling projects are found.
-  const auto root =
-      options.workspace.empty()
-          ? (hasProject && !standaloneXml ? projectDirectory.parent_path()
-                                          : input.parent_path())
-          : absolutePath(options.workspace);
+  auto root = options.workspace.empty() ? (hasProject && !standaloneXml
+                                               ? projectDirectory.parent_path()
+                                               : input.parent_path())
+                                        : absolutePath(options.workspace);
   if (!fs::is_directory(root))
     throw cursiv::UsageError("Workspace root '" + root.string()
                              + "' does not exist or is not a directory.");
 
-  // A project that depends on nothing needs no walk of the folders around it,
-  // which can be large.
-  auto folders = [&]() -> std::vector<cursiv::WorkspaceFolder> {
-    if (hasProject && !standaloneXml) {
-      const cursiv::WorkspaceFolder own{
-          .uri = cursiv::pathToFileUri(projectDirectory.string()),
-          .name = projectDirectory.filename().string()};
-      if (const auto descriptor = readDescriptor(*shared, own);
-          descriptor && descriptor->dependencies.empty())
-        return {own};
-    }
-    return discoverFolders(*shared->workspaceManager, root,
-                           hasProject ? projectDirectory : root, hasProject);
-  }();
-  // Only the closure of a project is reported, so only that is loaded. A path
-  // that names no project, such as a file out of any project, needs them all.
-  if (hasProject && !standaloneXml) {
-    const auto target = cursiv::pathToFileUri(projectDirectory.string());
-    folders = closureFolders(*shared, folders, [&](const auto& folder, auto&&) {
-      return folder.uri == target;
-    });
-  } else if (!options.workspace.empty() && !fs::exists(input))
-    folders = closureFolders(*shared, folders, [&](auto&&, const auto& name) {
-      return name == options.path;
-    });
-  shared->workspaceManager->initializeWorkspace(folders);
-
-  // The documents the path selects: a folder, a file, or a project name.
-  std::vector<cursiv::Document*> documents;
-  if (directory) {
-    const auto prefix = cursiv::pathToFileUri(input.string()) + "/";
-    for (const auto& document : shared->documents->all())
-      if (xsmp::sourceDocumentUri(document->uri).starts_with(prefix))
-        documents.push_back(document.get());
+  root = fs::canonical(root);
+  auto folders =
+      discoverFolders(*shared->workspaceManager, root,
+                      hasProject ? projectDirectory : root, hasProject);
+  std::map<std::string, std::string> unreadable;
+  if ((hasProject && !standaloneXml) || named) {
+    const auto target = hasProject
+                            ? cursiv::pathToFileUri(
+                                  (projectDirectory / "xsmp.project").string())
+                            : std::string{};
+    unreadable = loadProjectWorkspace(*shared, folders, target, options.path);
   } else {
-    const xsmp::Project* project = nullptr;
-    if (fs::exists(input)) {
-      cursiv::Document* document = nullptr;
-      const auto extension = input.extension().string();
-      // An SMP file stands for the native file beside it or, without one, for
-      // its mirror document.
-      if (extension == ".smpcat" || extension == ".smpcfg"
-          || extension == ".smpasb" || extension == ".smplnk"
-          || extension == ".smpsed") {
-        auto sidecar = input;
-        sidecar.replace_extension(".x" + extension.substr(1));
-        if (fs::is_regular_file(sidecar))
-          document =
-              &cursiv::buildDocumentFromPath(sidecar.string(), *shared);
-        else {
-          const auto mirror =
-              xsmp::smpMirrorUri(cursiv::pathToFileUri(input.string()));
-          auto native = shared->documents->getOrCreateDocument(mirror);
-          document = native.get();
-          shared->documentBuilder->build(std::span(&document, 1), {});
-        }
-      } else
-        document = &cursiv::buildDocumentFromPath(input.string(), *shared);
-      project =
-          cursiv::ast_cast<const xsmp::Project>(document->parseResult.value);
-      if (!project) documents.push_back(document);
+    shared->workspaceManager->initializeWorkspace(folders);
+  }
+
+  cursiv::Document* selection = nullptr;
+  const xsmp::Project* selectedProject = nullptr;
+  if (named) {
+    selectedProject = shared->projectManager->getProjectByName(options.path);
+  } else if (directory) {
+    selection = shared->documents
+                    ->getDocument(cursiv::pathToFileUri(
+                        (input / "xsmp.project").string()))
+                    .get();
+  } else {
+    // An SMP file stands for the native file beside it or, without one, for
+    // its mirror document.
+    if (xmlInput) {
+      auto sidecar = input;
+      sidecar.replace_extension(".x" + inputExtension.substr(1));
+      if (fs::is_regular_file(sidecar))
+        selection = &cursiv::buildDocumentFromPath(sidecar.string(), *shared);
+      else {
+        const auto mirror =
+            xsmp::smpMirrorUri(cursiv::pathToFileUri(input.string()));
+        auto native = shared->documents->getOrCreateDocument(mirror);
+        selection = native.get();
+        shared->documentBuilder->build(std::span(&selection, 1), {});
+      }
     } else
-      // The path that does not exist names a project.
-      project = shared->projectManager->getProjectByName(options.path);
-    if (project) {
-      const auto* descriptor = project->getDocument();
-      for (const auto& document : shared->documents->all())
-        if (document.get() == descriptor
-            || shared->projectManager->getProject(*document) == project)
-          documents.push_back(document.get());
-    }
+      selection = &cursiv::buildDocumentFromPath(input.string(), *shared);
+  }
+  if (selection) {
+    selectedProject =
+        cursiv::ast_cast<xsmp::Project>(selection->parseResult.value);
+    if (!selectedProject && !directory && input.filename() != "xsmp.project")
+      selectedProject = shared->projectManager->getProject(*selection);
   }
 
-  // The folder of a project selects exactly the documents of that project.
-  const xsmp::Project* directoryProject = nullptr;
-  if (directory) {
-    const auto descriptorUri =
-        cursiv::pathToFileUri((input / "xsmp.project").string());
-    if (const auto descriptor = shared->documents->getDocument(descriptorUri))
-      directoryProject =
-          cursiv::ast_cast<xsmp::Project>(descriptor->parseResult.value);
-  }
-  if (directoryProject)
-    documents = xsmp::projectDocuments(*shared, *directoryProject, false);
-
-  // Only UTF-8 is read, as by the other XSMP tools: a byte of another encoding
-  // would be lost on the way to the outputs.
   for (const auto& document : shared->documents->all())
     if (document->uri.starts_with("file:"))
-      if (const auto text = document->textDocument().getText();
-          xsmp::utf8Length(text) != text.size())
-        throw cursiv::UsageError(
-            "File '"
-            + cursiv::fileUriToPath(document->uri).value_or(document->uri)
-            + "' is not valid UTF-8. Save it as UTF-8 before running the CLI.");
+      requireUtf8(document->textDocument().getText(), document->uri);
 
-  std::set<const xsmp::Project*> projects;
-  for (const auto* document : documents) {
-    const auto* owner =
-        cursiv::ast_cast<xsmp::Project>(document->parseResult.value);
-    if (!owner) owner = shared->projectManager->getProject(*document);
-    if (owner) projects.insert(owner);
-  }
-
-  // A file inside a project selects that project's whole generation, as in the
-  // language server.
-  if (!directory && projects.size() == 1)
-    documents = xsmp::projectDocuments(*shared, **projects.begin(), false);
-
-  // Generation covers the selection. Validation also covers the dependencies.
-  auto generationDocuments = documents;
-  std::ranges::sort(generationDocuments, {}, &cursiv::Document::uri);
-  for (const auto* project : projects) {
-    const auto visible = xsmp::projectDocuments(*shared, *project, true);
-    documents.insert(documents.end(), visible.begin(), visible.end());
-  }
-  std::ranges::sort(documents, {}, &cursiv::Document::uri);
-  documents.erase(std::ranges::unique(documents).begin(), documents.end());
+  std::vector<cursiv::Document*> generationDocuments;
+  if (selectedProject)
+    generationDocuments =
+        xsmp::projectDocuments(*shared, *selectedProject, false);
+  else if (selection)
+    generationDocuments.push_back(selection);
+  const auto documents =
+      selectedProject ? xsmp::projectDocuments(*shared, *selectedProject, true)
+                      : generationDocuments;
 
   // Print each diagnostic once, in a stable order.
   using Diagnostic =
@@ -1080,11 +1006,12 @@ int run(const Options& options) {
     for (const auto& [uri, message] : found)
       addDiagnostic(uri, 1, 1, severity, message);
   };
-  for (const auto* project : projects) {
-    addSourceDiagnostics(xsmp::projectSourceErrors(*shared, *project), 1);
-    addSourceDiagnostics(xsmp::projectSourceWarnings(*shared, *project), 2);
-  }
-  if (projects.empty()) {
+  if (selectedProject) {
+    addSourceDiagnostics(xsmp::projectSourceErrors(*shared, *selectedProject),
+                         1);
+    addSourceDiagnostics(xsmp::projectSourceWarnings(*shared, *selectedProject),
+                         2);
+  } else {
     addSourceDiagnostics(xsmp::sourceErrors(*shared), 1);
     addSourceDiagnostics(xsmp::sourceWarnings(*shared), 2);
   }
@@ -1105,6 +1032,13 @@ int run(const Options& options) {
                                "Missing dependency project \""
                                    + std::string(dependency->project.refText)
                                    + "\" in the scanned workspace.");
+
+    if (!missing.empty() && !unreadable.empty()) {
+      std::string error;
+      for (const auto& entry : missing) error += entry.second + "\n";
+      for (const auto& entry : unreadable) error += entry.second + "\n";
+      throw cursiv::UsageError(error);
+    }
 
     for (const auto& diagnostic : document->diagnostics) {
       const auto position =
@@ -1158,8 +1092,7 @@ int run(const Options& options) {
   auto& registry = xsmp::registry(*shared);
   using Group = std::pair<fs::path, std::vector<std::string>>;
   std::map<Group, std::vector<const cursiv::AstNode*>> batches;
-  // The projects with something selected, null for documents without a project.
-  std::set<const xsmp::Project*> selecting;
+  bool hasContributions = false;
   for (const auto* document : generationDocuments) {
     const auto* node = document->parseResult.value;
     if (!node || !cursiv::ast_cast<const xsmp::Document>(node)) continue;
@@ -1187,7 +1120,7 @@ int run(const Options& options) {
     // Resolve every selection before anything is generated. A bad contribution
     // in a later project must leave earlier outputs intact.
     for (const auto& id : identifiers) (void)registry.get(id);
-    if (!identifiers.empty()) selecting.insert(project);
+    if (!identifiers.empty()) hasContributions = true;
     batches[{output, identifiers}].push_back(node);
   }
 
@@ -1196,15 +1129,15 @@ int run(const Options& options) {
     groups.push_back({group.first, group.second, nodes});
   registry.generate(groups);
 
-  for (const auto* project : projects)
-    if (selecting.contains(project))
-      std::cout << "Generated outputs for project \"" << project->name
+  if (selectedProject) {
+    if (hasContributions)
+      std::cout << "Generated outputs for project \"" << selectedProject->name
                 << "\".\n";
     else
-      std::cout << "Nothing to generate for project \"" << project->name
+      std::cout << "Nothing to generate for project \"" << selectedProject->name
                 << "\": no profile or tool selected.\n";
-  if (projects.empty()) {
-    if (selecting.empty())
+  } else {
+    if (!hasContributions)
       std::cout << "Nothing to generate: no profile or tool selected.\n";
     else
       std::cout << "Generated into " << destination.string() << '\n';

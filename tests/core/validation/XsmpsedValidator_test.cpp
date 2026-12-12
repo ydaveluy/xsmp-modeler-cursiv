@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <string>
+#include <string_view>
+#include <vector>
 #include <xsmp/utils/XsmpUtils.hpp>
 
 #include "core/validation/DeploymentSemanticsFixture.hpp"
@@ -43,7 +46,66 @@ TEST_F(XsmpsedValidatorTest, TransfersConnectCompatibleFields) {
   EXPECT_TRUE(has(*build("xsmpsed", R"(schedule <Root = "root"> BadTransfer
  task Main on moved.M { transfer oi -> if64 }
 )"),
-                  "same or a semantically equivalent type"));
+                  "Connected fields shall have equivalent types."));
+}
+
+// An executed task runs on the root path, or else where its caller runs; that
+// Component is checked against the task's own execution context.
+TEST_F(XsmpsedValidatorTest, ExecutedTasksRunInACompatibleContext) {
+  add("src/derived.xsmpcat", R"(catalogue Derived namespace ctx {
+ public model Derived extends demo.Root {}
+})");
+  add("src/runtime.xsmpasb",
+      "assembly Runtime Root: demo.Root { child += Child: demo.Child }");
+
+  struct Case {
+    std::string_view caller;
+    std::string_view target;
+    std::string_view at;
+    bool compatible;
+  };
+
+  const Case cases[] = {
+      {"demo.Root", "demo.Child", "", false},
+      {"demo.Root", "demo.Root", "", true},
+      {"ctx.Derived", "demo.Root", "", true},
+      {"demo.Root", "ctx.Derived", "", false},
+      {"", "demo.Child", "", true},
+      {"demo.Root", "", "", true},
+      {"Runtime", "demo.Root", "", true},
+      {"Runtime", "demo.Child", "", false},
+      {"demo.Root", "demo.Child", " at .", false},
+      {"demo.Root", "demo.Root", " at .", true},
+      {"Runtime", "demo.Child", " at Child", true},
+      {"demo.Root", "demo.Child", " at unsafe .", true},
+  };
+  for (const auto& [caller, target, at, compatible] : cases) {
+    const auto on = [](std::string_view context) {
+      return context.empty() ? std::string{} : " on " + std::string(context);
+    };
+    const auto text = "schedule <Root=\"root\"> Tasks"
+                      + std::to_string(documents.size()) + "\n task Main"
+                      + on(caller) + " { execute Worker" + std::string(at)
+                      + " }\n task Worker" + on(target) + " { "
+                      + (target == "demo.Child" ? "call reset()" : "") + " }\n";
+    const auto document = build("xsmpsed", text);
+    std::vector<std::string> ranges;
+    for (const auto& diagnostic : document->diagnostics) {
+      if (diagnostic.severity != cursiv::DiagnosticSeverity::Error) continue;
+      EXPECT_NE(diagnostic.message.find(
+                    "compatible with the execution context of task Worker"),
+                std::string::npos)
+          << diagnostic.message;
+      ranges.push_back(
+          text.substr(diagnostic.range.begin,
+                      diagnostic.range.end - diagnostic.range.begin));
+    }
+    EXPECT_EQ(ranges,
+              compatible
+                  ? std::vector<std::string>{}
+                  : std::vector<std::string>{at.empty() ? "Worker" : "."})
+        << text;
+  }
 }
 
 TEST_F(XsmpsedValidatorTest, TaskNamesAreUnique) {

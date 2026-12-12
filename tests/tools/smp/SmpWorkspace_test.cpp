@@ -175,8 +175,7 @@ TEST(SmpWorkspace, MirroredWatchEventsRespectWorkspaceAncestorExclusions) {
   xsmp::registerLanguages(*shared);
   cursiv::initializeRoot(dir.path.string(), *shared);
   const auto included = [&](std::string_view relative) {
-    const auto source =
-        cursiv::pathToFileUri((dir.path / relative).string());
+    const auto source = cursiv::pathToFileUri((dir.path / relative).string());
     return shared->workspaceManager->isIncluded(
         {.isFile = true,
          .isDirectory = false,
@@ -195,8 +194,8 @@ TEST(SmpWorkspace, MirroredWatchEventsRespectWorkspaceAncestorExclusions) {
   EXPECT_TRUE(shared->workspaceManager->isIncluded(
       {.isFile = true,
        .isDirectory = false,
-       .uri = cursiv::pathToFileUri(
-           (dir.path / "lib/model.xsmpcat").string())}));
+       .uri =
+           cursiv::pathToFileUri((dir.path / "lib/model.xsmpcat").string())}));
 }
 
 TEST(SmpWorkspace, ClosingWorkspaceFoldersDropsSourceErrorsStillPresentOnDisk) {
@@ -465,8 +464,8 @@ TEST(SmpWorkspace, ACancelledUpdateStillAppliesItsChanges) {
   EXPECT_NE(text(secondMirror).find("configuration Second"), std::string::npos);
 
   // An open project edited in place: nobody keeps its dropped tree.
-  const auto held = shared->documents->getDocument(
-      cursiv::pathToFileUri(project.string()));
+  const auto held =
+      shared->documents->getDocument(cursiv::pathToFileUri(project.string()));
   ASSERT_EQ(shared->projectManager->getProjects().size(), 1u);
   held->isOpen = true;
   shared->documentFactory->attachTextDocument(
@@ -478,4 +477,120 @@ TEST(SmpWorkspace, ACancelledUpdateStillAppliesItsChanges) {
   build();
   ASSERT_EQ(shared->projectManager->getProjects().size(), 1u);
   EXPECT_EQ(shared->projectManager->getProjects().front()->name, "Renamed");
+}
+
+// A mirror links a builtin type by its `Id` or by its qualified name.
+TEST(SmpWorkspace, MirrorsResolveBuiltinIdsAndQualifiedNames) {
+  auto shared = xsmp::createXsmpSharedServices();
+  xsmp::registerLanguages(*shared);
+  xsmp::ScratchDirectory dir;
+  std::vector<std::filesystem::path> sources;
+  for (const auto& [standard, fragment] :
+       {std::pair{"ECSS_SMP_2020", "Smp.Services.IEventManager"},
+        std::pair{"ECSS_SMP_2025",
+                  "_smp2_Smp.xml_Smp.Services.IEventManager"}}) {
+    const auto folder = std::string(standard) + "/";
+    dir.write(folder + "xsmp.project", std::string("project '") + standard
+                                           + "' using '" + standard
+                                           + "'\nsource 'src'\n");
+    sources.push_back(dir.write(
+        folder + "src/events.smpcat",
+        std::string(
+            R"(<Catalogue:Catalogue xmlns:Catalogue="http://www.ecss.nl/smp/2019/Smdl/Catalogue" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xlink="http://www.w3.org/1999/xlink" Name="Events_)")
+            + standard
+            + R"("><Namespace Name="demo"><Type xsi:type="Catalogue:Interface" Id="events" Name="IEvents" Uuid="11111111-1111-1111-1111-00000000)"
+            + std::string(standard).substr(9)
+            + R"("><Base xlink:href="http://www.ecss.nl/smp/2019/Smdl#)"
+            + fragment + R"("/></Type></Namespace></Catalogue:Catalogue>)"));
+  }
+  cursiv::initializeRoot(dir.path.string(), *shared);
+  for (const auto& source : sources) {
+    SCOPED_TRACE(source.string());
+    const auto mirror =
+        xsmp::smpMirrorUri(cursiv::pathToFileUri(source.string()));
+    EXPECT_NE(shared->fileSystemProvider->readFile(mirror).find(
+                  "interface IEvents extends Smp.Services.IEventManager"),
+              std::string::npos);
+    const auto document = shared->documents->getDocument(mirror);
+    ASSERT_NE(document, nullptr);
+    for (const auto& diagnostic : document->diagnostics)
+      EXPECT_NE(diagnostic.severity, cursiv::DiagnosticSeverity::Error)
+          << diagnostic.message;
+  }
+}
+
+// A project source can name one XML file, which then enters alone.
+TEST(SmpWorkspace, ASourceCanNameOneXmlFile) {
+  const auto catalogue = [](std::string_view name) {
+    return std::string(
+               R"(<Catalogue:Catalogue xmlns:Catalogue="http://www.ecss.nl/smp/2025/Smdl/Catalogue" xmlns:Types="http://www.ecss.nl/smp/2025/Core/Types" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" Id=")")
+           + std::string(name) + R"(" Name=")" + std::string(name)
+           + R"("><Namespace Id="dep" Name="dep"><Type xsi:type="Types:Structure" Id="dep.Value" Name="Value" Visibility="public" Uuid="11111111-1111-1111-1111-111111111111"/></Namespace></Catalogue:Catalogue>)";
+  };
+  const auto open = [](const xsmp::ScratchDirectory& dir,
+                       std::string_view source) {
+    dir.write("xsmp.project", "project 'app' using 'ECSS_SMP_2025'\nsource '"
+                                  + std::string(source)
+                                  + "'\nsource 'app.xsmpcat'\n");
+    dir.write("app.xsmpcat",
+              "catalogue App\nnamespace app { /** @uuid "
+              "22222222-2222-2222-2222-222222222222 */ public struct Owner { "
+              "field dep.Value value } }");
+    auto shared = xsmp::createXsmpSharedServices();
+    xsmp::registerLanguages(*shared);
+    cursiv::initializeRoot(dir.path.string(), *shared);
+    return shared;
+  };
+  for (const auto& [source, file] :
+       {std::pair{"external.smpcat", "external.smpcat"},
+        std::pair{"src", "src/external.smpcat"},
+        std::pair{"folder.smpcat", "folder.smpcat/external.smpcat"}}) {
+    SCOPED_TRACE(source);
+    const xsmp::ScratchDirectory dir;
+    const auto path = dir.write(file, catalogue("External"));
+    const auto other = dir.write("other.smpcat", catalogue("Other"));
+    const auto shared = open(dir, source);
+    const auto mirror =
+        xsmp::smpMirrorUri(cursiv::pathToFileUri(path.string()));
+    EXPECT_TRUE(shared->documents->hasDocument(mirror));
+    EXPECT_NE(
+        shared->fileSystemProvider->readFile(mirror).find("catalogue External"),
+        std::string::npos);
+    EXPECT_FALSE(shared->documents->hasDocument(
+        xsmp::smpMirrorUri(cursiv::pathToFileUri(other.string()))));
+    auto native = shared->documents->getDocument(
+        cursiv::pathToFileUri((dir.path / "app.xsmpcat").string()));
+    ASSERT_NE(native, nullptr);
+    auto* nativePtr = native.get();
+    shared->documentBuilder->build(std::span(&nativePtr, 1),
+                                   {.validation = true});
+    for (const auto& diagnostic : native->diagnostics)
+      EXPECT_NE(diagnostic.severity, cursiv::DiagnosticSeverity::Error)
+          << diagnostic.message;
+  }
+
+  const xsmp::ScratchDirectory dir;
+  const auto path = dir.write("external.smpcat", catalogue("External"));
+  const auto sourceUri = cursiv::pathToFileUri(path.string());
+  const auto mirror = xsmp::smpMirrorUri(sourceUri);
+  const auto shared = open(dir, "external.smpcat");
+  const std::string_view source = sourceUri;
+  std::filesystem::remove(path);
+  shared->documentBuilder->update({}, std::span(&source, 1));
+  EXPECT_FALSE(shared->documents->hasDocument(mirror));
+  dir.write("external.smpcat", catalogue("Recreated"));
+  shared->documentBuilder->update(std::span(&source, 1), {});
+  EXPECT_TRUE(shared->documents->hasDocument(mirror));
+  EXPECT_NE(
+      shared->fileSystemProvider->readFile(mirror).find("catalogue Recreated"),
+      std::string::npos);
+
+  dir.write("external.xsmpcat", "catalogue Native\n");
+  const auto sidecar = open(dir, "external.smpcat");
+  EXPECT_FALSE(sidecar->documents->hasDocument(mirror));
+  const auto warnings = xsmp::sourceWarnings(*sidecar);
+  ASSERT_EQ(warnings.size(), 1u);
+  EXPECT_EQ(warnings[0].second,
+            "Ignoring 'external.smpcat' because 'external.xsmpcat' is present "
+            "in the same source folder.");
 }

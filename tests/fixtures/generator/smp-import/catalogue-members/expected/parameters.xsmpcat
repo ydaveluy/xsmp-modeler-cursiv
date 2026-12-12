@@ -3,18 +3,13 @@ catalogue Parameters
 namespace demo
 {
     /**
-     * @id demo.Mode
      * @uuid 11111111-0000-4000-8000-000000000606
      */
     enum Mode
     {
-        /**
-         * @id demo.Mode.On
-         */
         On = 1
     }
     /**
-     * @id demo.I
      * @uuid 11111111-0000-4000-8000-000000000607
      */
     interface I

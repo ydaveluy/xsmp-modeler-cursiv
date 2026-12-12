@@ -19,9 +19,10 @@ struct Xsmpsed : cursiv::extends<DeploymentRules> {
   struct TaskQualifiedName : rule<some(ref<Name>, lit<".">)> {};
 
   struct CallOperation
-      : rule<kw<"call">.doc<R"(`call <operation-path>(<parameter = value, ...>)`
+      : rule<kw<"call">.doc<R"(`call <operation-path>(<arguments>)`
 
 Calls one operation on the current task execution context or on a child component reached through a typed path.
+Arguments are named assignments separated by commas. The parentheses are literal and remain required for an empty call such as `call controller.reset()`.
 
 **Example**
 ```xsmp
@@ -68,9 +69,10 @@ trig avionics.step
 
   struct ExecuteTask
       : rule<
-            kw<"execute">.doc<R"(`execute <task> [<argument, ...>] [at <root-path>]`
+            kw<"execute">.doc<R"(`execute <task> [<template-argument-list>] [at <root-path>]`
 
 Executes another task, optionally with template arguments and with a different execution root.
+When present, the template argument list includes literal angle brackets and at least one argument, for example `<Root = "platform">`.
 
 **Example**
 ```xsmp
@@ -216,10 +218,11 @@ event Observe on "PlatformReady" using mission delay "PT5S" cycle "PT30S" repeat
   struct Schedule
       : rule<
             create<xsmp::Schedule>
-            + kw<"schedule">.doc<R"(`schedule [<parameter, ...>] <name> [epoch "..."] [mission "..."]`
+            + kw<"schedule">.doc<R"(`schedule [<template-parameter-list>] <name> [epoch "..."] [mission "..."]`
 
 Declares an XSMP schedule document.
 A schedule contains tasks, events and optional template parameters used to specialize task roots and templated paths.
+The optional template list includes literal angle brackets, for example `<Root = "platform">`.
 
 **Example**
 ```xsmp

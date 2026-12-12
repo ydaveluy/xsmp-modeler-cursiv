@@ -195,8 +195,6 @@ PathResolution ownerOfSegment(const PathSegment* wanted);
 // instance.
 const AstNode* localContext(const LocalNamedReference* reference);
 
-bool hasModifier(const VisibilityElement& node, std::string_view text);
-
 // The fields a structure value of `type` sets by position: those of
 // `getAllFields`.
 std::vector<const Field*> valueFields(const AstNode* type);
@@ -213,11 +211,9 @@ std::optional<std::int64_t> arraySize(const Array& array);
 void checkValue(const Value* value, const Type* type,
                 cursiv::ValidationAcceptor& accept);
 
-// Reports on `node` a transfer from `output` to `input` whose fields are not of
-// the same or a semantically equivalent type. Nothing when a path is unsafe or
-// does not resolve.
-void checkFieldConnection(const AstNode& node, const Path* output,
-                          const Path* input,
+// Reports on `input` a connection from `output` whose fields are not of
+// equivalent types. Nothing when a path is unsafe or does not resolve.
+void checkFieldConnection(const Path* output, const Path* input,
                           cursiv::ValidationAcceptor& accept);
 
 // Reports an event link whose source and sink are not of the same Event Type.
@@ -255,7 +251,7 @@ bool checkPattern(std::string_view name, const AstNode& node,
                   std::string_view context, cursiv::ValidationAcceptor& accept);
 
 // `checkDuration` and `checkDate` report a `value` that is not valid. `label`
-// names it in the message, and an empty value is accepted.
+// names it in the message, and a value that is not written is accepted.
 void checkDuration(const AstNode& node, std::string_view value,
                    std::string_view label, cursiv::ValidationAcceptor& accept);
 

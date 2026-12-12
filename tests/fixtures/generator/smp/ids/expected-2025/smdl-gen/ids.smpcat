@@ -6,26 +6,26 @@
       <Default xsi:type="Types:BoolValue" Value="true" />
     </Type>
     <Type Id="demo.I" Name="I" xsi:type="Catalogue:Interface" Uuid="11111111-0000-4000-8000-000000000222" Visibility="public">
-      <Operation Id="demo.I.over-Int32" Name="over">
-        <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.I.over-Int32.Flag.0">
+      <Operation Id="demo.I.over-Smp.Int32" Name="over">
+        <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.I.over-Smp.Int32.Flag.0">
           <Type xlink:title="Flag" xlink:href="#demo.Flag" />
           <Value xsi:type="Types:BoolValue" Value="true" />
         </Metadata>
-        <Parameter Id="demo.I.over-Int32.a" Name="a" Direction="in">
-          <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.I.over-Int32.a.Flag.0">
+        <Parameter Id="demo.I.over-Smp.Int32.a" Name="a" Direction="in">
+          <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.I.over-Smp.Int32.a.Flag.0">
             <Type xlink:title="Flag" xlink:href="#demo.Flag" />
             <Value xsi:type="Types:BoolValue" Value="true" />
           </Metadata>
           <Type xlink:title="Int32" xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Int32" />
         </Parameter>
       </Operation>
-      <Operation Id="demo.I.over-Bool" Name="over">
-        <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.I.over-Bool.Flag.0">
+      <Operation Id="demo.I.over-Smp.Bool" Name="over">
+        <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.I.over-Smp.Bool.Flag.0">
           <Type xlink:title="Flag" xlink:href="#demo.Flag" />
           <Value xsi:type="Types:BoolValue" Value="true" />
         </Metadata>
-        <Parameter Id="demo.I.over-Bool.a" Name="a" Direction="in">
-          <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.I.over-Bool.a.Flag.0">
+        <Parameter Id="demo.I.over-Smp.Bool.a" Name="a" Direction="in">
+          <Metadata xsi:type="Types:Attribute" Name="Flag" Id="demo.I.over-Smp.Bool.a.Flag.0">
             <Type xlink:title="Flag" xlink:href="#demo.Flag" />
             <Value xsi:type="Types:BoolValue" Value="true" />
           </Metadata>

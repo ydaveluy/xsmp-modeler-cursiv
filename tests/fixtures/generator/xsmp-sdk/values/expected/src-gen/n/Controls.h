@@ -23,11 +23,11 @@
 namespace n
 {
 struct Controls {
-    static constexpr ::Smp::Char8 nul{'\0'};
+    static constexpr ::Smp::Char8 nul{'\000'};
     static constexpr ::Smp::Char8 control{'\037'};
     static constexpr ::Smp::String8 inside{"a\0b"};
-    static constexpr ::Smp::String8 digit{"\0011"};
-    static constexpr ::Smp::String8 nulDigit{"\0001"};
+    static constexpr ::Smp::String8 digit{"\001" "1"};
+    static constexpr ::Smp::String8 nulDigit{"\0" "1"};
     static constexpr ::Smp::String8 erase{"\177"};
     static constexpr ::Smp::String8 path{"C:\\dir\n"};
     ::Smp::Char8 field1{'\002'};

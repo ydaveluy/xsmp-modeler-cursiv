@@ -286,7 +286,8 @@ extern "C" {
 
 std::vector<CppGenerator::Include> TasMdkGenerator::sourceIncludesComponent(
     const Component& type) const {
-  std::vector<Include> result{std::string("Smp/Version.h")};
+  std::vector<Include> result{std::string("Smp/Version.h"),
+                              std::string("string")};
   for (const auto* element : type.elements)
     appendTo(result, sourceIncludes(*element));
   return result;
@@ -907,7 +908,11 @@ void TasMdkGenerator::generateComponentSourceGen(cursiv::TextBuilder& out,
     #if ECSS_SMP_VERSION < 202503L
     auto handler = requestHandlers.find(request->GetOperationName());
     #else
-    auto handler = requestHandlers.find(request->GetName());
+    const std::string key =
+        (request->GetType() == ::Smp::RequestType::RT_Get ? "get_"
+         : request->GetType() == ::Smp::RequestType::RT_Set ? "set_"
+         : "") + std::string{request->GetName()};
+    auto handler = requestHandlers.find(key);
     #endif
     if (handler != requestHandlers.end()) {
         handler->second(*this, request);
@@ -1045,7 +1050,7 @@ void TasMdkGenerator::requestHandlerProperty(cursiv::TextBuilder& out,
   }
 }
 
-bool TasMdkGenerator::isCdkField(const Field& field) const {
+bool isTasMdkField(const Field& field) {
   if (!cursiv::ast_cast<const Component>(field.parent)
       || isStaticAttribute(field)
       || cursiv::ast_cast<const Class>(field.type.get()))
@@ -1056,6 +1061,10 @@ bool TasMdkGenerator::isCdkField(const Field& field) const {
         "TasMdk.OfOutput", "TasMdk.OfFailure"})
     if (attributeIsTrue(field, attribute)) return true;
   return false;
+}
+
+bool TasMdkGenerator::isCdkField(const Field& field) const {
+  return isTasMdkField(field);
 }
 
 std::vector<CppGenerator::Include> TasMdkGenerator::headerIncludesField(

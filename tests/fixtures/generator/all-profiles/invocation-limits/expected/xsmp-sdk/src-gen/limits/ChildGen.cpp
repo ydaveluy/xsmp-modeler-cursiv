@@ -55,6 +55,19 @@ void ChildGen::Publish(::Smp::IPublication* receiver) {
         Smp::Publication::ParameterDirectionKind::PDK_Return // Parameter Direction Kind
     );
 
+    // Publish operation set
+    auto* op_set = receiver->PublishOperation(
+        "set", // Name
+        "", // Description
+        ::Smp::ViewKind::VK_All // View Kind
+    );
+    op_set->PublishParameter(
+        "value", // Name
+        "", // Description
+        ::Smp::Uuids::Uuid_Int32, // Type UUID
+        Smp::Publication::ParameterDirectionKind::PDK_In // Parameter Direction Kind
+    );
+
     // Call user DoPublish if any
     ::Xsmp::Component::Helper::Publish<::limits::Child>(this, receiver);
 }
@@ -90,6 +103,14 @@ std::map<std::string_view, std::function<void(ChildGen*, ::Smp::IRequest*)>> Chi
     {"fresh",
     [](ChildGen* component, ::Smp::IRequest *request) {
         ::Xsmp::Request::setReturnValue(request, ::Smp::PrimitiveTypeKind::PTK_Int32, component->fresh());
+    }},
+
+    // Handler for Operation set
+    {"set",
+    [](ChildGen* component, ::Smp::IRequest *request) {
+        auto p_value = ::Xsmp::Request::get<::Smp::Int32>(component, request, "value", ::Smp::PrimitiveTypeKind::PTK_Int32);
+
+        component->set(p_value);
     }},
 };
 

@@ -318,14 +318,13 @@ const Project* ProjectManager::getProjectByName(std::string_view name) const {
 const Project* ProjectManager::getProject(
     const cursiv::Document& document) const {
   return _projectCache.get(
-      document.id, [this, &document] { return doGetProject(document); });
+      document.id, [this, &document] { return getProject(document.uri); });
 }
 
-const Project* ProjectManager::doGetProject(
-    const cursiv::Document& document) const {
+const Project* ProjectManager::getProject(std::string_view uri) const {
   const Project* bestProject = nullptr;
   std::size_t bestDirectoryLength = 0;
-  const auto sourceUri = sourceDocumentUri(document.uri);
+  const auto sourceUri = sourceDocumentUri(uri);
   for (const auto* project : getProjects()) {
     // Both are normal URIs, so that a folder holding a document is its prefix.
     const auto projectDirUri = dirnameOfUri(documentOf(*project).uri);
@@ -431,6 +430,7 @@ ProjectManager::computeVisibleDocumentIds(const Project& project) const {
 
   const auto standard = project.standard;
   for (const auto& candidateDoc : shared.documents->all()) {
+    if (cursiv::ast_cast<Project>(candidateDoc->parseResult.value)) continue;
     if (const auto* owner = getProject(*candidateDoc)) {
       if (dependencies.contains(owner)) ids.insert(candidateDoc->id);
       continue;

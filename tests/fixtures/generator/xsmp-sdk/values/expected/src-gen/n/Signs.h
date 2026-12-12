@@ -22,8 +22,8 @@
 namespace n
 {
 struct Signs {
-    static constexpr ::Smp::Int32 twice{- -1};
-    static constexpr ::Smp::Int32 mixed{-+1};
+    static constexpr ::Smp::Int32 twice{-(-1)};
+    static constexpr ::Smp::Int32 mixed{-(+1)};
 
     static void _Register(::Smp::Publication::ITypeRegistry* registry);
 

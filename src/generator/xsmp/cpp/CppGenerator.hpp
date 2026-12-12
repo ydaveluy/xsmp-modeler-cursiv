@@ -208,7 +208,8 @@ class CppGenerator {
   /// Render the model expression as C++, preserving operators, references and
   /// composite initializers. Resolved values supply math calls, which C++
   /// cannot evaluate in a constant, and scalar literals where the written
-  /// literal needs a conversion to C++.
+  /// literal needs a conversion to C++. An Enumeration takes the literal an
+  /// integer names, or a cast of the whole integral expression.
   [[nodiscard]] std::string expression(const Expression* expr) const;
 
   /// Render a direct-list initializer, retaining structure initializer
@@ -451,6 +452,13 @@ class CppGenerator {
   const XsmpcatCoreServices& services;
 
  private:
+  // `expr` as C++, its operands written as they are.
+  [[nodiscard]] std::string expressionValue(const Expression* expr) const;
+
+  // Whether `expr` is a Duration or DateTime text that holds the lowest value,
+  // which C++ cannot write as a literal.
+  [[nodiscard]] bool isLowestTime(const cursiv::AstNode& expr) const;
+
   void generateNamespace(const Namespace& ns,
                          const std::filesystem::path& projectDir) const;
 

@@ -11,6 +11,7 @@
 #include <limits/Probe.h>
 #include <Smp/Publication/IPublishOperation.h>
 #include <Smp/Version.h>
+#include <string>
 
 namespace limits
 {
@@ -94,6 +95,23 @@ void ProbeGen::Publish(::Smp::IPublication* receiver) {
         ::Smp::Uuids::Uuid_Int32, // Type UUID
         Smp::Publication::ParameterDirectionKind::PDK_Return // Parameter Direction Kind
     );
+
+    // WARNING: Operation read is not invokable: overloaded operation names cannot be distinguished by Smp::IRequest.
+
+    // WARNING: Operation read is not invokable: overloaded operation names cannot be distinguished by Smp::IRequest.
+
+    // Publish operation set
+    auto* op_set = receiver->PublishOperation(
+        "set", // Name
+        "", // Description
+        ::Smp::ViewKind::VK_All // View Kind
+    );
+    op_set->PublishParameter(
+        "value", // Name
+        "", // Description
+        ::Smp::Uuids::Uuid_Int32, // Type UUID
+        Smp::Publication::ParameterDirectionKind::PDK_In // Parameter Direction Kind
+    );
 }
 
 void ProbeGen::Invoke(::Smp::IRequest* request) {
@@ -103,7 +121,11 @@ void ProbeGen::Invoke(::Smp::IRequest* request) {
     #if ECSS_SMP_VERSION < 202503L
     auto handler = requestHandlers.find(request->GetOperationName());
     #else
-    auto handler = requestHandlers.find(request->GetName());
+    const std::string key =
+        (request->GetType() == ::Smp::RequestType::RT_Get ? "get_"
+         : request->GetType() == ::Smp::RequestType::RT_Set ? "set_"
+         : "") + std::string{request->GetName()};
+    auto handler = requestHandlers.find(key);
     #endif
     if (handler != requestHandlers.end()) {
         handler->second(*this, request);

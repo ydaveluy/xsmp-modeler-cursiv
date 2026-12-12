@@ -112,9 +112,8 @@ bool checkPath(const Path* path, cursiv::ValidationAcceptor& accept) {
   const std::string_view patternContext =
       schedulePlaceholderContext(path) ? schedulePlaceholderContext(path)
       : cursiv::containerOfType<LinkBase>(path) ? "anchored Assembly"
-      : cursiv::containerOfType<Assembly>(path)
-          ? "enclosing Assembly"
-          : "enclosing Assembly context";
+      : cursiv::containerOfType<Assembly>(path) ? "enclosing Assembly"
+                                                : "enclosing Assembly context";
 
   for (const auto* segment : segments) {
     if (cursiv::ast_cast<PathParentSegment>(segment)) {
@@ -139,6 +138,11 @@ bool checkPath(const Path* path, cursiv::ValidationAcceptor& accept) {
 
   // What the path reads in is reported on its own when it does not resolve.
   if (!patternsValid || !targetType(current)) return patternsValid;
+  // A field designator of a structure value starts at a field of its type.
+  const auto* designatorOwner = cursiv::ast_cast<FieldValue>(path->parent);
+  const auto designator =
+      designatorOwner
+      && cursiv::ast_cast<StructureValue>(designatorOwner->parent);
 
   if (path->absolute
       && cursiv::ast_cast<AssemblyComponentConfiguration>(path->parent)) {
@@ -158,7 +162,11 @@ bool checkPath(const Path* path, cursiv::ValidationAcceptor& accept) {
   const auto bad = [&](const PathSegment* segment, PathRole wanted,
                        bool structure = false) {
     const auto text = segmentText(segment);
-    if (text.empty())
+    if (segment && segment == path->head && designator)
+      accept.error(*path, "The structure field path '" + pathText(path)
+                              + "' does not exist on type "
+                              + qualifiedName(*targetType(current)) + ".");
+    else if (text.empty())
       accept.error(*path,
                    "The path shall resolve to a supported member of the "
                    "current Component.");
@@ -169,8 +177,8 @@ bool checkPath(const Path* path, cursiv::ValidationAcceptor& accept) {
               + (wanted == PathRole::Field && !structure
                          && (cursiv::containerOfType<
                                  AssemblyComponentConfiguration>(path)
-                             || cursiv::containerOfType<
-                                 ComponentConfiguration>(path))
+                             || cursiv::containerOfType<ComponentConfiguration>(
+                                 path))
                      ? std::string("a Field of the configured Component")
                      : roleLabel(wanted, structure))
               + ".");
@@ -221,8 +229,9 @@ bool checkPath(const Path* path, cursiv::ValidationAcceptor& accept) {
     } else if (auto* subscript = cursiv::ast_cast<PathIndex>(element)) {
       const auto* array = cursiv::ast_cast<Array>(targetType(current));
       if (!array) {
-        accept.error(*subscript,
-                     "An array index shall only be applied to an Array value.");
+        accept.error(
+            *subscript,
+            "Array indices shall only be applied to array-typed values.");
         return false;
       }
       if (subscript->index < 0) {

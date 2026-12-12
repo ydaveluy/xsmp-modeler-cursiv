@@ -1,0 +1,165 @@
+= Catalogue TableValues
+
+
+== Namespace demo
+
+[.center]
+[mermaid]
+....
+classDiagram
+
+direction LR
+
+namespace demo {
+
+                class Text { <<String>> }
+class Counter { <<Integer>> }
+class Ratio { <<Float>> }
+class Holder { <<Model>> }
+
+}
+....
+
+[#demo-Text]
+=== String Text
+
+
+.Text's informations
+[%autowidth.stretch]
+|===
+.^h|Visibility |public
+.^h|Qualified Name |demo::Text
+.^h|UUID |10000000-0000-4000-8000-000000000001
+.^h|Length |16
+|===
+
+
+[#demo-Counter]
+=== Integer Counter
+
+
+.Counter's informations
+[%autowidth.stretch]
+|===
+.^h|Visibility |public
+.^h|Qualified Name |demo::Counter
+.^h|UUID |10000000-0000-4000-8000-000000000002
+.^h|Primitive Type |<<Smp-Int32,Smp::Int32>>
+.^h|Unit |tick\|frame
+|===
+
+
+[#demo-Ratio]
+=== Float Ratio
+
+
+.Ratio's informations
+[%autowidth.stretch]
+|===
+.^h|Visibility |public
+.^h|Qualified Name |demo::Ratio
+.^h|UUID |10000000-0000-4000-8000-000000000003
+.^h|Primitive Type |<<Smp-Float64,Smp::Float64>>
+.^h|Unit |ratio\|second
+|===
+
+
+[#demo-Holder]
+=== Model Holder
+
+
+.Holder's informations
+[%autowidth.stretch]
+|===
+.^h|Visibility |public
+.^h|Qualified Name |demo::Holder
+.^h|UUID |10000000-0000-4000-8000-000000000004
+|===
+
+==== Diagram
+
+[.center]
+[mermaid]
+....
+classDiagram
+
+
+
+
+    class Holder {
+        +constexpr String8 separator = "c|d"
+        +Text label
+        +Counter ticks
+        +Ratio ratio
+        +setLabel(in String8) void
+    }
+
+
+
+....
+
+==== Constants
+The Holder model provides the following constants:
+
+.Holder's public constants
+[%autowidth.stretch]
+|===
+|Name |Type |Value |Description
+
+|separator
+|<<Smp-String8,Smp::String8>>
+|pass:c["c\|d"]
+|constant\|description
+|===
+==== Properties
+The Holder model provides the following properties:
+
+.Holder's public properties
+[%autowidth.stretch]
+|===
+|Name |Type |Category |Description
+
+|state
+|<<Smp-Int32,Smp::Int32>>
+|ui\|debug
+|property\|description
+|===
+==== Operations
+The Holder model provides the following operations:
+
+===== Operation setLabel
+.setLabel's parameters
+[%autowidth.stretch]
+|===
+|Direction |Name |Type |Default Value |Description
+
+|in |label |<<Smp-String8,Smp::String8>> |pass:c["p\|q"] |parameter\|description
+
+|===
+==== Fields
+The Holder model provides the following fields:
+
+.Holder's public fields
+[%autowidth.stretch]
+|===
+|Kind |Name |Type |Unit |Initial Value |Description
+
+|state
+|label
+|<<demo-Text,Text>>
+|
+|pass:c["a\|b"]
+|field\|description
+|state
+|ticks
+|<<demo-Counter,Counter>>
+|tick\|frame
+|3
+|
+|state
+|ratio
+|<<demo-Ratio,Ratio>>
+|ratio\|second
+|1.5
+|
+|===

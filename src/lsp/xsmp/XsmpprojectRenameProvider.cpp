@@ -31,12 +31,13 @@ std::optional<::lsp::Range> XsmpprojectRenameProvider::prepareRename(
 std::optional<::lsp::WorkspaceEdit> XsmpprojectRenameProvider::rename(
     const cursiv::Document& document, ::lsp::Position position,
     std::string_view newName, const cursiv::CancellationToken& token) const {
-  if (newName.empty()
-      || newName.find_first_of("'\"\\\r\n") != std::string_view::npos
+  const char quote = newName.find('\'') == newName.npos ? '\'' : '"';
+  if (newName.empty() || newName.find(quote) != newName.npos
+      || newName.find_first_of("\r\n") != newName.npos
       || !prepareRename(document, position, token))
     return std::nullopt;
   return cursiv::DefaultRenameProvider::rename(
-      document, position, "'" + std::string(newName) + "'", token);
+      document, position, quote + std::string(newName) + quote, token);
 }
 
 }  // namespace xsmp

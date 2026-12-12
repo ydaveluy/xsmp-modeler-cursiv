@@ -8,6 +8,7 @@
 #include <cursiv/text/LspPosition.hpp>
 #include <cursiv/workspace/Documents.hpp>
 #include <optional>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <xsmp/XsmpDocumentSymbolProvider.hpp>
@@ -20,11 +21,7 @@ namespace xsmp {
 
 namespace {
 
-// The declared direct supertypes of `type`: a Class/Exception `extends` base,
-// an Interface `extends` list, a Model/Service `extends` base plus its
-// `implements` interfaces, an Integer/Float `extends` primitive type, the item
-// type of an Array or what a ValueReference refers to. Unresolved references
-// are skipped.
+// Resolved bases, implemented interfaces and numeric primitive types.
 std::vector<const Type*> directSupertypes(const Type& type) {
   std::vector<const Type*> result;
   const auto add = [&](const Type* candidate) {
@@ -51,10 +48,6 @@ std::vector<const Type*> directSupertypes(const Type& type) {
     if (integer->primitiveType) add(integer->primitiveType->get());
   } else if (const auto* floating = cursiv::ast_cast<Float>(&type)) {
     if (floating->primitiveType) add(floating->primitiveType->get());
-  } else if (const auto* array = cursiv::ast_cast<Array>(&type)) {
-    add(array->itemType.get());
-  } else if (const auto* reference = cursiv::ast_cast<ValueReference>(&type)) {
-    add(reference->type.get());
   }
   return result;
 }
@@ -126,8 +119,7 @@ std::vector<::lsp::TypeHierarchyItem> XsmpcatTypeHierarchyProvider::subtypes(
   const auto* type = cursiv::ast_cast<Type>(node);
   std::vector<::lsp::TypeHierarchyItem> result;
   if (!cursiv::ast_cast<LanguageType>(type)) return result;
-  // Any LanguageType that names this type is a subtype, arrays and value
-  // references included, in reference-index order.
+  std::unordered_set<const Type*> seen;
   for (const auto& reference :
        _core.references->findReferences({&node, 1}, {}, token)) {
     cursiv::throwIfCancelled(token);
@@ -136,7 +128,9 @@ std::vector<::lsp::TypeHierarchyItem> XsmpcatTypeHierarchyProvider::subtypes(
     if (!document) continue;
     const auto* candidate = cursiv::ast_cast<LanguageType>(
         cursiv::ownerAt(document->parseResult.cst(), reference.sourceBegin));
-    if (candidate)
+    if (!candidate || !seen.insert(candidate).second) continue;
+    const auto bases = directSupertypes(*candidate);
+    if (std::ranges::find(bases, type) != bases.end())
       if (auto row = makeItem(_core, *candidate))
         result.push_back(std::move(*row));
   }

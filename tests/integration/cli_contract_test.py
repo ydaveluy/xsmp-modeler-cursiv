@@ -538,6 +538,79 @@ class CliContracts(Contracts):
         # A project named instead of a path selects the same.
         self.assertIn("0 errors, 0 warnings", self.cli("validate", "app", "-w", self.root).stdout)
 
+    def test_nested_sources_follow_ownership_before_loading(self):
+        project = self.project(tools=("adoc",))
+        descriptor = project / "xsmp.project"
+        descriptor.write_text(descriptor.read_text().replace('source "src"', 'source "."'))
+        nested = self.project("nested", parent=project)
+        bad = nested / "src/bad.xsmpcat"
+        bad.write_bytes(bytes([255]))
+        for command in ("validate", "generate"):
+            self.assertIn("0 errors", self.cli(command, project, "-w", self.root).stdout)
+        descriptor.write_text(descriptor.read_text() + 'dependency "nested"\n')
+        self.assertIn("not valid UTF-8", self.cli("validate", project, "-w", self.root, code=2).stderr)
+
+    def test_unreadable_descriptors_are_scoped_to_selection(self):
+        project = self.project(tools=("adoc",))
+        peer = self.project("peer", parent=project)
+        broken = peer / "xsmp.project"
+        broken.write_bytes(broken.read_bytes() + b"// \xff")
+        self.cli("generate", project, "-w", self.root)
+        self.assertTrue((project / "adoc-gen/app-gen.adoc").is_file())
+        self.assertIn("not valid UTF-8", self.cli("validate", peer, "-w", self.root, code=2).stderr)
+        descriptor = project / "xsmp.project"
+        original = descriptor.read_text()
+        descriptor.write_text(original + 'dependency "peer"\n')
+        result = self.cli("generate", project, "-w", self.root, code=2)
+        self.assertIn('Missing dependency project "peer"', result.stderr)
+        self.assertIn(str(broken), result.stderr)
+        descriptor.write_text(original.replace('source "src"', 'source "."'))
+        self.assertIn(str(broken), self.cli("validate", project, "-w", self.root, code=2).stderr)
+
+    def test_duplicate_project_descriptors_do_not_load_peer_sources(self):
+        project = self.project()
+        peer = self.project("peer")
+        (peer / "xsmp.project").write_text((project / "xsmp.project").read_text())
+        (peer / "src/broken.xsmpcat").write_bytes(bytes([255]))
+        result = self.cli("validate", project, "-w", self.root, code=1)
+        self.assertIn("Duplicated project name", result.stderr)
+
+    def test_project_and_workspace_directory_aliases(self):
+        workspace = self.root / "workspace"
+        self.project("base", parent=workspace)
+        project = self.project(parent=workspace, tools=("adoc",), dependency="base")
+        alias = self.root / "alias"
+        workspace_alias = self.root / "workspace-alias"
+        try:
+            alias.symlink_to(project, target_is_directory=True)
+            workspace_alias.symlink_to(workspace, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(str(error))
+        for selection, options in [(alias, ()), (alias / "xsmp.project", ("-w", workspace_alias))]:
+            self.cli("validate", selection, *options)
+            self.cli("generate", selection, *options)
+        self.assertTrue((project / "adoc-gen/app-gen.adoc").is_file())
+
+    def test_parser_diagnostics_at_eof_have_unique_valid_positions(self):
+        project = self.project(tools=("adoc",))
+        file = project / "src/app.xsmpcat"
+        for source in ("catalogue Demo\nnamespace demo {", "catalogue Demo\nnamespace demo {\n",
+                       "", "// comment", "catalogue Demo\nnamespace", "catalogue Demo namespace demo ]",
+                       "catalogue Demo namespace demo { ` }", "catalogue Demo\nnamespace demo { `"):
+            file.write_text(source)
+            for command in ("validate", "generate"):
+                result = self.cli(command, project, "-w", project, code=1)
+                lines = result.stderr.splitlines()
+                self.assertTrue(lines)
+                self.assertEqual(len(lines), len(set(lines)))
+                self.assertIn(f"{len(lines)} errors, 0 warnings", result.stdout)
+                for line in lines:
+                    match = re.match(r"src/app\.xsmpcat:(\d+):(\d+) error ", line)
+                    self.assertIsNotNone(match, line)
+                    row, col = map(int, match.groups())
+                    self.assertTrue(1 <= row <= len(source.split("\n")))
+                    self.assertTrue(1 <= col <= len(source.split("\n")[row - 1]) + 1)
+
     def test_projects_under_lib_and_coverage_are_found(self):
         for directory in ("lib", "coverage"):
             with self.subTest(directory=directory):
@@ -562,6 +635,8 @@ class CliContracts(Contracts):
                 result = self.cli("validate", selection, "--workspace-root", self.root)
                 self.assertNotIn("unrelated.xsmpcat", result.stderr)
                 self.assertIn("0 errors, 0 warnings", result.stdout)
+        result = self.cli("validate", "unrelated", "-w", self.root, cwd=project, code=1)
+        self.assertIn("MissingType", result.stderr)
 
     def test_missing_dependency_has_diagnostic_and_summary(self):
         project = self.project(dependency="foundation")

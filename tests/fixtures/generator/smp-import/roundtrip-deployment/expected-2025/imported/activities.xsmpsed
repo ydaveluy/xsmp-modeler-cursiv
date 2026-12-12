@@ -1,10 +1,4 @@
-/**
- * @id activities
- */
 schedule <Root = "main"> activities
-/**
- * @id activities.Main
- */
 task Main
 {
     call reset(value = 7i32)

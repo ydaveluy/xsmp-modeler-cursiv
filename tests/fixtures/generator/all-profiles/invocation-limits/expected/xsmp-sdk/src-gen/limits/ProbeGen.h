@@ -114,6 +114,9 @@ class ProbeGen: public ::Xsmp::Model
     virtual ::Smp::Int32 calculate(::Smp::Int32 value)=0;
     virtual ::Smp::Int32 calculate(::Smp::Float64 value)=0;
     virtual ::Smp::Int32 normal(::Smp::Int32 value)=0;
+    virtual ::Smp::Int32 read()=0;
+    virtual ::Smp::Int32 read() const=0;
+    virtual void set(::Smp::Int32 value)=0;
 };
 } // namespace limits
 

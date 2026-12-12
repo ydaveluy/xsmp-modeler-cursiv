@@ -125,11 +125,14 @@ std::optional<std::filesystem::path> mirrorSourcePath(std::string_view uri) {
 }
 
 // The XML files under `root`, sorted, leaving out hidden files and ignored
-// directories.
+// directories. A `root` that is an XML file is its only one.
 std::vector<std::filesystem::path> sourceFiles(
     const std::filesystem::path& root) {
   std::vector<std::filesystem::path> files;
   std::error_code error;
+  if (std::filesystem::is_regular_file(root, error)
+      && !nativeExtension(root.extension().string()).empty())
+    files.push_back(root);
   if (!std::filesystem::is_directory(root, error)) return files;
   for (auto it = std::filesystem::recursive_directory_iterator(
            root, std::filesystem::directory_options::skip_permission_denied,
@@ -321,6 +324,12 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
   void initializeWorkspace(
       std::span<const cursiv::WorkspaceFolder> folders,
       const cursiv::CancellationToken& token = {}) override {
+    scan(folders, token, {});
+  }
+
+  void scan(std::span<const cursiv::WorkspaceFolder> folders,
+            const cursiv::CancellationToken& token,
+            const std::function<bool(std::string_view)>& selected) {
     _initializing = true;
     // The documents of the folders that left the workspace, unless they are
     // open.
@@ -341,20 +350,23 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
     // A failure anywhere must still release whoever waits until it is ready.
     try {
       std::vector<std::string> newlyRead;
-      for (const auto& folder : folders)
+      for (const auto& folder : folders) {
+        if (selected && !selected(folder.uri + "/xsmp.project")) continue;
         for (const auto& uri : searchFolder(getRootFolder(folder)))
-          // An unreadable file stays out of the workspace.
-          if (!shared.documents->hasDocument(uri)) {
+          if (!shared.documents->hasDocument(uri)
+              && (!selected || selected(uri))) {
             try {
               shared.documents->addDocument(
                   shared.documentFactory->fromUri(uri, token));
               newlyRead.push_back(uri);
             } catch (const cursiv::FileSystemError&) {
+              if (selected) throw;
             }
           }
+      }
 
       // After the read, as `prepare` finds the projects among the documents.
-      auto result = prepare({}, token);
+      auto result = prepare({}, token, selected);
       result.deleted.insert(result.deleted.end(), closed.begin(), closed.end());
       // As in the default manager, the workspace is ready before the build.
       markReady();
@@ -504,8 +516,9 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
   // Recomputes the mirrors from the projects: the source roots, then the XML
   // files, then a render of each. Returns the difference with the last time,
   // and also records it for `takeChanges`.
-  MirrorRefreshResult prepare(const ProjectOverrides& overrides,
-                              const cursiv::CancellationToken& token) {
+  MirrorRefreshResult prepare(
+      const ProjectOverrides& overrides, const cursiv::CancellationToken& token,
+      const std::function<bool(std::string_view)>& selected = {}) {
     // `roots` hold the XML sources. `searchRoots` add the workspace folders,
     // where a link can find another document.
     std::set<std::filesystem::path> roots, searchRoots, sources;
@@ -524,7 +537,7 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
     for (const auto& document : projects) {
       const auto* project =
           cursiv::ast_cast<Project>(document->parseResult.value);
-      if (!project
+      if (!project || (selected && !selected(document->uri))
           || !std::ranges::any_of(workspaceFolders(), [&](const auto& folder) {
                return cursiv::containsUri(folder.uri, document->uri);
              }))
@@ -552,7 +565,9 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
       while (uri.ends_with('/') && !uri.ends_with(":///")) uri.pop_back();
       rootUris.push_back(std::move(uri));
       searchRoots.insert(root);
-      for (auto source : sourceFiles(root)) sources.insert(std::move(source));
+      for (auto source : sourceFiles(root))
+        if (!selected || selected(cursiv::pathToFileUri(source.string())))
+          sources.insert(std::move(source));
     }
 
     ImportOptions nextOptions;
@@ -752,6 +767,14 @@ void installSmpWorkspaceManager(cursiv::SharedCoreServices& shared) {
       std::make_unique<SmpWorkspaceManager>(shared, options, errors);
   shared.documentBuilder = std::make_unique<SmpDocumentBuilder>(
       shared, std::move(shared.documentBuilder));
+}
+
+void initializeProjectWorkspace(
+    cursiv::SharedCoreServices& shared,
+    std::span<const cursiv::WorkspaceFolder> folders,
+    const std::function<bool(std::string_view)>& selected) {
+  dynamic_cast<SmpWorkspaceManager&>(*shared.workspaceManager)
+      .scan(folders, {}, selected);
 }
 
 MirrorRefreshResult takeMirrorChanges(cursiv::SharedCoreServices& shared) {

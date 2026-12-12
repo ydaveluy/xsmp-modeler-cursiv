@@ -1370,7 +1370,7 @@ void typeInfo(Lines& out, const Type& type) {
       out.add(".^h|Minimum |" + shortValue(n->minimum).value_or(""));
     if (n->maximum)
       out.add(".^h|Maximum |" + shortValue(n->maximum).value_or(""));
-    if (unitTag) out.add(".^h|Unit |" + *unitTag);
+    if (unitTag) out.add(".^h|Unit |" + cell(*unitTag));
   } else if (auto* n = as<Float>(&type)) {
     out.add(".^h|Primitive Type |"
             + (n->primitiveType ? cross(*n->primitiveType, type)
@@ -1383,7 +1383,7 @@ void typeInfo(Lines& out, const Type& type) {
       out.add(std::format(
           ".^h|Maximum |{}{}", shortValue(n->maximum).value_or(""),
           n->range == "..<" || n->range == "<.<" ? " (exclusive)" : ""));
-    if (unitTag) out.add(".^h|Unit |" + *unitTag);
+    if (unitTag) out.add(".^h|Unit |" + cell(*unitTag));
   } else if (auto* n = as<Array>(&type)) {
     out.add(".^h|Item Type |" + cross(n->itemType, type));
     out.add(".^h|Size |" + shortValue(n->size).value_or(""));

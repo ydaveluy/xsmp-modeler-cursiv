@@ -141,13 +141,13 @@ export function getEmbeddedDocumentationTarget(
     keyword: string,
     lineText?: string,
 ): XsmpEmbeddedDocumentationTarget | undefined {
-    const entry = embeddedDocumentationByLanguage[languageId];
-    if (!entry) {
-        return undefined;
-    }
+    const entry = Object.hasOwn(embeddedDocumentationByLanguage, languageId)
+        ? embeddedDocumentationByLanguage[languageId] : undefined;
+    if (!entry) return undefined;
 
     const normalizedKeyword = keyword.trim().toLowerCase();
-    const anchor = lineAnchors[languageId]?.(normalizedKeyword, (lineText ?? '').toLowerCase()) ?? entry.anchorsByKeyword[normalizedKeyword];
+    const anchor = lineAnchors[languageId]?.(normalizedKeyword, (lineText ?? '').toLowerCase())
+        ?? (Object.hasOwn(entry.anchorsByKeyword, normalizedKeyword) ? entry.anchorsByKeyword[normalizedKeyword] : undefined);
     return anchor === undefined ? undefined : { page: entry.page, anchor };
 }
 

@@ -14,11 +14,6 @@ bool flag(const T& element, std::string_view id) {
   return attributeBoolValue(element, id).value_or(false);
 }
 
-bool hasModifier(const VisibilityElement& element, std::string_view modifier) {
-  return std::ranges::find(element.modifiers, modifier)
-         != element.modifiers.end();
-}
-
 }  // namespace
 
 bool isMutable(const NamedElement& element) {

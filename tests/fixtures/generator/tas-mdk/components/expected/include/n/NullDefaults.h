@@ -28,7 +28,7 @@ public:
     ~NullDefaults() noexcept override = default;
 
     private:
-    void ping(::Smp::Int32* a = nullptr, ::Smp::Int32 b = 2, ::Smp::Int32* c = nullptr, ::Smp::Char8 d = '\0') override;
+    void ping(::Smp::Int32* a = nullptr, ::Smp::Int32 b = 2, ::Smp::Int32* c = nullptr, ::Smp::Char8 d = '\000') override;
 };
 } // namespace n
 

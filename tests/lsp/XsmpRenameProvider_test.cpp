@@ -104,3 +104,41 @@ TEST(XsmpRenameProvider, TemplateParameterWithPlaceholdersIsNotRenamedHalfway) {
   EXPECT_FALSE(world.language("xsmpasb").renameProvider->rename(
       *document, position, "Flavor"));
 }
+
+TEST(XsmpRenameProvider, UnappliedRenamesPreserveTheDocumentAndOutline) {
+  auto world = xsmp::xsmpcatWorkspace();
+  const std::string text =
+      "catalogue Demo namespace demo { public struct Thing {} "
+      "public model Root { field Thing value } }";
+  const auto document = xsmp::parse(world, "xsmpcat", text);
+  ASSERT_TRUE(document->parseResult.accepted);
+  const auto* catalogue =
+      cursiv::ast_cast<xsmp::Catalogue>(document->parseResult.value);
+  ASSERT_TRUE(catalogue && catalogue->elements.size() == 1);
+  const auto* thing = xsmp::findNamed<xsmp::Structure>(
+      catalogue->elements.front()->elements, "Thing");
+  ASSERT_NE(thing, nullptr);
+  const auto position =
+      cursiv::toLsp(document->textDocument().positionAt(text.find("Thing")));
+  const auto& language = world.language("xsmpcat");
+  for (const std::string name : {"Renamed", "Third"}) {
+    const auto edit =
+        language.renameProvider->rename(*document, position, name);
+    ASSERT_TRUE(edit && edit->changes);
+    ASSERT_EQ(edit->changes->size(), 1u);
+    const auto& edits =
+        edit->changes->at(::lsp::DocumentUri::parse(document->uri));
+    ASSERT_EQ(edits.size(), 2u);
+    EXPECT_EQ(xsmp::applyTextEdits(*document, edits),
+              "catalogue Demo namespace demo { public struct " + name
+                  + " {} public model Root { field " + name + " value } }");
+    EXPECT_EQ(thing->name, "Thing");
+    EXPECT_EQ(document->textDocument().getText(), text);
+    const auto symbols = language.documentSymbolProvider->getSymbols(*document);
+    ASSERT_EQ(symbols.size(), 1u);
+    ASSERT_TRUE(symbols[0].children && symbols[0].children->size() == 1);
+    const auto& members = symbols[0].children->front().children;
+    ASSERT_TRUE(members && members->size() == 2);
+    EXPECT_EQ(members->front().name, "Thing");
+  }
+}

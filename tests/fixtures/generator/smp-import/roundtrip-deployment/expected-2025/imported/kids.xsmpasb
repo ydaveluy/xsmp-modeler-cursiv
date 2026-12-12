@@ -1,6 +1,3 @@
-/**
- * @id kids
- */
 assembly <V = "A"> kids
 Sys{V}: n.M
 {

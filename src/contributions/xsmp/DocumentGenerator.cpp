@@ -4,10 +4,8 @@
 #include <cursiv/utils/UriUtils.hpp>
 #include <cursiv/workspace/Document.hpp>
 #include <cursiv/workspace/Documents.hpp>
-#include <set>
 #include <xsmp/smp/SmpService.hpp>
 #include <xsmp/utils/TreeUtils.hpp>
-#include <xsmp/workspace/SourceUri.hpp>
 
 #include "Json.hpp"
 
@@ -27,40 +25,15 @@ std::vector<std::string> projectContributions(const Project& project) {
   return ids;
 }
 
-// What `found` says about the source folders of `project` and of its
-// dependencies.
 std::vector<std::pair<std::string, std::string>> inProjectSources(
     const XsmpSharedCoreServices& shared, const Project& project,
-    const std::vector<std::pair<std::string, std::string>>& found) {
+    std::vector<std::pair<std::string, std::string>> diagnostics) {
   const auto closure = shared.projectManager->getDependencies(project);
-  std::set<std::string> sourceFolders;
-  for (const auto* candidate : closure) {
-    const auto* document = candidate->getDocument();
-    if (!document) continue;
-    const auto home = cursiv::fileUriToPath(document->uri);
-    if (!home) continue;
-    const auto directory = std::filesystem::path(*home).parent_path();
-    const auto projectUri = cursiv::pathToFileUri(directory.string());
-    for (const auto* element : candidate->elements)
-      if (const auto* source = cursiv::ast_cast<Source>(element);
-          source && !source->path.empty()) {
-        const auto folder = resolveSourceUri(projectUri, source->path);
-        if (cursiv::containsUri(projectUri, folder))
-          sourceFolders.insert(folder);
-      }
-  }
-
-  std::vector<std::pair<std::string, std::string>> result;
-  for (const auto& item : found) {
-    if (!cursiv::isFileUri(item.first)) continue;
-    for (const auto& folder : sourceFolders) {
-      if (cursiv::containsUri(folder, item.first)) {
-        result.push_back(item);
-        break;
-      }
-    }
-  }
-  return result;
+  std::erase_if(diagnostics, [&](const auto& diagnostic) {
+    return !closure.contains(
+        shared.projectManager->getProject(diagnostic.first));
+  });
+  return diagnostics;
 }
 
 }  // namespace

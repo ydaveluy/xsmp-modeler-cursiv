@@ -218,7 +218,9 @@ TEST(SmpRoundtrip, EveryEscapeOfACatalogueComesBack) {
         EXPECT_TRUE(xmlCanHold(written));
         // A default is not C++ of a standard: no trigraph to keep from reading.
         auto cpp = std::string(cases[i].cpp);
-        if (const auto at = cpp.find(R"(?\?)"); at != std::string::npos)
+        if (const auto at = cpp.find(R"(?\?)");
+            at != std::string::npos
+            && cases[i].source.find(R"(?\?)") == std::string_view::npos)
           cpp.erase(at + 1, 1);
         EXPECT_EQ(written, cpp);
       } else {

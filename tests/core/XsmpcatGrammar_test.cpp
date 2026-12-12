@@ -158,3 +158,28 @@ TEST(XsmpcatGrammar, RangesFollowANumberWithNoBlank) {
       found = number->text == "1.";
   EXPECT_TRUE(found);
 }
+
+// A `'` groups digits only between two digits, in every base and in each part
+// of a floating literal.
+TEST(XsmpcatGrammar, DigitSeparatorsStandBetweenDigits) {
+  auto ws = xsmp::xsmpcatWorkspace();
+  const auto& parser = *ws.language("xsmpcat").parser;
+  const auto parsed = [&](std::string_view literal) {
+    const auto text =
+        "catalogue Separators namespace digits { class Values { "
+        "constant Float64 value = "
+        + std::string(literal) + " } }";
+    return parser.parse(text).diagnostics.empty();
+  };
+  for (const auto* literal :
+       {"1''2",   "12'",    "0''7", "07'",    "0x1''a", "0x1a'", "0x'a",
+        "0b1''0", "0b10'",  "0b'1", "1''2s",  "12'ns",  "01'ms", "1'.0",
+        "1.0'",   "1.0''1", "1e1'", "1e1''0", "1'2e'3", "1e'2"})
+    EXPECT_FALSE(parsed(literal)) << literal;
+  for (const auto* literal :
+       {"0",         "010",     "0'7",   "1'234",   "0x1'aF", "0b1'0",
+        "1'234UL",   "0xA'BuL", "07'7L", "1'0ns",   "01'0s",  "1.",
+        ".1",        "1'2.",    ".1'2",  "1'2.3'4", "1e1'0",  "1'2.3'4e-1'0f",
+        "1'2E+1'0F", "0.0'1e2"})
+    EXPECT_TRUE(parsed(literal)) << literal;
+}

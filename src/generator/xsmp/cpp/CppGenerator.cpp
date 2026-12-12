@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 #include <cursiv/documentation/DocComment.hpp>
+#include <format>
+#include <limits>
 #include <ranges>
 #include <unordered_map>
 #include <unordered_set>
@@ -998,6 +1000,22 @@ std::string CppGenerator::includeGuard(std::string path) {
 
 std::string CppGenerator::expression(const Expression* expr) const {
   if (!expr) return {};
+  if (const auto* type = services.typeProvider->getType(*expr);
+      cursiv::ast_cast<const Enumeration>(type)) {
+    if (cursiv::ast_cast<const IntegerLiteral>(expr))
+      if (const auto value = getValueAs(expr, *type); value && value->literal)
+        return fqn(value->literal);
+    if (const auto value = getValue(expr); value && isIntegralType(value->type))
+      return "static_cast<" + fqn(type) + ">(" + expressionValue(expr) + ")";
+  } else if (getPTK(type) == PTK::Char8) {
+    if (const auto value = getValue(expr); value && isIntegralType(value->type))
+      return "static_cast<::Smp::Char8>(" + expressionValue(expr) + ")";
+  }
+  return expressionValue(expr);
+}
+
+std::string CppGenerator::expressionValue(const Expression* expr) const {
+  if (!expr) return {};
   if (const auto* collection =
           cursiv::ast_cast<const CollectionLiteral>(expr)) {
     const auto* expected = services.typeProvider->getType(*expr);
@@ -1027,16 +1045,19 @@ std::string CppGenerator::expression(const Expression* expr) const {
            + expression(designated->expr);
   if (const auto* unary = cursiv::ast_cast<const UnaryOperation>(expr)) {
     // `- -1` must not become the decrement `--1`.
-    const auto operand = expression(unary->operand);
+    const auto operand = expressionValue(unary->operand);
     return std::string(unary->feature)
-           + (operand.starts_with(unary->feature) ? " " : "") + operand;
+           + (cursiv::ast_cast<const UnaryOperation>(unary->operand)
+                  ? "(" + operand + ")"
+                  : operand);
   }
   if (const auto* binary = cursiv::ast_cast<const BinaryOperation>(expr))
-    return expression(binary->leftOperand) + " " + std::string(binary->feature)
-           + " " + expression(binary->rightOperand);
+    return expressionValue(binary->leftOperand) + " "
+           + std::string(binary->feature) + " "
+           + expressionValue(binary->rightOperand);
   if (const auto* parenthesized =
           cursiv::ast_cast<const ParenthesizedExpression>(expr))
-    return "(" + expression(parenthesized->expr) + ")";
+    return "(" + expressionValue(parenthesized->expr) + ")";
   if (const auto* builtin = cursiv::ast_cast<const BuiltInConstant>(expr))
     return "M_" + std::string(builtin->name);
   if (const auto* builtin = cursiv::ast_cast<const BuiltInFunction>(expr)) {
@@ -1046,14 +1067,9 @@ std::string CppGenerator::expression(const Expression* expr) const {
         value && std::isfinite(value->floating))
       return floatingLiteral(value->floating, value->type);
     return "std::" + std::string(builtin->name) + "("
-           + expression(builtin->argument) + ")";
+           + expressionValue(builtin->argument) + ")";
   }
   if (const auto* integer = cursiv::ast_cast<const IntegerLiteral>(expr)) {
-    // An integer given to an Enumeration is written as its literal.
-    const auto* type = services.typeProvider->getType(*expr);
-    if (cursiv::ast_cast<const Enumeration>(type))
-      if (const auto value = getValueAs(expr, *type); value && value->literal)
-        return fqn(value->literal);
     auto text = integer_value(integer->text);
     // Digit separators need C++14.
     if (cxxStandard() < 14) std::erase(text, '\'');
@@ -1067,9 +1083,14 @@ std::string CppGenerator::expression(const Expression* expr) const {
   if (cursiv::ast_cast<const StringLiteral>(expr)) {
     // A DateTime or a Duration written as a string is an integer in C++.
     const auto kind = getPTK(services.typeProvider->getType(*expr));
+    if (isLowestTime(*expr))
+      return "std::numeric_limits<::Smp::" + std::string(ptkName(kind))
+             + ">::lowest()";
     if (kind == PTK::DateTime || kind == PTK::Duration)
       if (const auto value = getValueAs(expr, kind))
         return std::to_string(static_cast<std::int64_t>(value->integral)) + "L";
+    return protectTrigraphs(
+        cppString(*cursiv::ast_cast<const StringLiteral>(expr)));
   }
   if (const auto* keyword = cursiv::ast_cast<const KeywordExpression>(expr))
     return std::string(keyword->name);
@@ -1092,7 +1113,7 @@ std::string CppGenerator::expression(const Expression* expr) const {
     case PTK::String8:
       return "\"" + protectTrigraphs(cppEscaped(value->text)) + "\"";
     case PTK::Char8:
-      return "'" + cppEscaped(value->text, '\'') + "'";
+      return cppCharacter(value->text);
     default:
       return {};
   }
@@ -1329,10 +1350,14 @@ std::vector<CppGenerator::Include> CppGenerator::headerIncludes(
   }
   if (const auto* type = cursiv::ast_cast<const Array>(&element))
     return headerIncludesArray(*type);
-  if (cursiv::ast_cast<const Enumeration>(&element))
-    return {std::string("Smp/Publication/ITypeRegistry.h"),
-            std::string("Smp/PrimitiveTypes.h"), std::string("map"),
-            std::string("string")};
+  if (const auto* type = cursiv::ast_cast<const Enumeration>(&element)) {
+    std::vector<Include> result{std::string("Smp/Publication/ITypeRegistry.h"),
+                                std::string("Smp/PrimitiveTypes.h"),
+                                std::string("map"), std::string("string")};
+    for (const auto* literal : type->literal)
+      appendTo(result, expressionIncludes(literal->value));
+    return result;
+  }
   if (const auto* type = cursiv::ast_cast<const String>(&element))
     return headerIncludesString(*type);
   if (const auto* type = cursiv::ast_cast<const NativeType>(&element)) {
@@ -1636,11 +1661,24 @@ std::vector<CppGenerator::Include> CppGenerator::expressionIncludes(
     } else if (cursiv::ast_cast<const BuiltInConstant>(&node)
                || cursiv::ast_cast<const BuiltInFunction>(&node)) {
       result.emplace_back(std::string("cmath"));
+    } else if (isLowestTime(node)) {
+      result.emplace_back(std::string("limits"));
     }
   };
   add(*expr);
   for (const auto* node : descendantsOf(*expr)) add(*node);
   return result;
+}
+
+bool CppGenerator::isLowestTime(const cursiv::AstNode& expr) const {
+  const auto* text = cursiv::ast_cast<const StringLiteral>(&expr);
+  if (text == nullptr) return false;
+  const auto kind = getPTK(services.typeProvider->getType(*text));
+  if (kind != PTK::DateTime && kind != PTK::Duration) return false;
+  const auto value = getValueAs(text, kind);
+  return value
+         && static_cast<std::int64_t>(value->integral)
+                == std::numeric_limits<std::int64_t>::min();
 }
 
 void CppGenerator::finalizeMembers(

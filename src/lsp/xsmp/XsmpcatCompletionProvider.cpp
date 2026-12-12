@@ -311,7 +311,9 @@ bool XsmpcatCompletionProvider::acceptCandidate(
       const auto compatible = !cursiv::ast_cast<Component>(field->parent)
                               || cursiv::ast_cast<ValueType>(type) != nullptr;
       return compatible
-             && !isRecursiveType(cursiv::ast_cast<Type>(field->parent), type);
+             && (isStaticAttribute(*field)
+                 || !isRecursiveType(cursiv::ast_cast<Type>(field->parent),
+                                     type));
     }
     if (const auto* attribute = cursiv::ast_cast<Attribute>(owner)) {
       // `@usage` says where an attribute type applies, and it applies once

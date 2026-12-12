@@ -70,10 +70,10 @@ struct SmpProject {
     return document;
   }
 
-  void build() {
+  void build(bool validation = false) {
     std::vector<cursiv::Document*> all;
     for (const auto& document : documents) all.push_back(document.get());
-    shared.documentBuilder->build(all, {.validation = false});
+    shared.documentBuilder->build(all, {.validation = validation});
   }
 };
 

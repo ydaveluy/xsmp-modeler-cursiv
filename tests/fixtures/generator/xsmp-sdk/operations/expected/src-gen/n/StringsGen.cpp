@@ -115,9 +115,10 @@ std::map<std::string_view, std::function<void(StringsGen*, ::Smp::IRequest*)>> S
     // Handler for Operation inputString
     {"inputString",
     [](StringsGen* component, ::Smp::IRequest *request) {
-        auto p_value = request->GetParameterValue(request->GetParameterIndex("value"));
+        const auto storage_value = request->GetParameterValue(request->GetParameterIndex("value"));
+        auto p_value = static_cast<::Smp::String8>(storage_value);
 
-        component->inputString(static_cast<::Smp::String8>(p_value));
+        component->inputString(p_value);
     }},
 
     // Handler for Operation returnBool

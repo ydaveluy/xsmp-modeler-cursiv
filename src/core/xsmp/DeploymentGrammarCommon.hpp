@@ -56,7 +56,7 @@ struct DeploymentRules : CommonRules {
   // template value has no valid form with an escape, so it stays as written.
   struct DecodedString : rule<as<decoded_text>(ref<STRING>)> {};
 
-  struct DecodedChar : rule<as<decoded_text>(ref<CHAR>)> {};
+  struct DecodedChar : rule<as<decoded_char>(ref<CHAR>)> {};
 
   // The suffix gives the type: `"PT1S"d` is a duration, and
   // `"1970-01-01T00:00:00Z"dt` a date and time.
@@ -70,8 +70,8 @@ struct DeploymentRules : CommonRules {
 
   struct INT : terminal<option(cr<"+-">) + unsigned_integer> {};
 
-  // Digits may be grouped with `'`, as in `1'000.5`.
-  static constexpr auto digits = d + many(cr<"0-9'">);
+  // Digits may be grouped with `'` between two of them, as in `1'000.5`.
+  static constexpr auto digits = d + many(option(lit<"'">) + d);
   static constexpr auto exponent = cr<"eE"> + option(cr<"+-">) + digits;
 
   struct FLOAT

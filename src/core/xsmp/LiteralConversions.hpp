@@ -30,15 +30,15 @@ inline constexpr auto quoted_text =
   return Result::ok(text);
 };
 
-// The value of that text, as C++ reads it with UTF-8 as its execution charset:
-// bytes, not always valid UTF-8. `\n` is one newline, and `\\`, `\"`, `\'` and
-// `\?` stand for themselves. `\x` with all the hexadecimal digits that follow and
-// octal with at most three digits name one byte, so `"\xC3\xA9"` is `é` and
-// `\x414` is out of range. `\u` with 4 digits and `\U` with 8 give the UTF-8 bytes
-// of a character. Any other escape keeps the character alone, as GCC does:
-// `checkEscapes` warns about it.
-inline constexpr auto decoded_text =
-    [](std::string_view text) -> cursiv::ConversionResult<std::string> {
+// The value of that text, as C++ reads it with UTF-8 as its execution charset.
+// `\n` is one newline, and `\\`, `\"`, `\'` and `\?` stand for themselves. `\x`
+// takes at most two hexadecimal digits and octal at most three: in a string
+// they name a byte, so `"\xC3\xA9"` is `é`; in a character (`codes`) they name
+// the character of that code, so `'\xE9'` is `é`. `\u` with 4 digits and `\U`
+// with 8 name a character, written in UTF-8. Any other escape keeps the
+// character alone, as GCC does: `checkEscapes` warns about it.
+inline cursiv::ConversionResult<std::string> decoded(std::string_view text,
+                                                     bool codes) {
   using Result = cursiv::ConversionResult<std::string>;
   if (text.find('\\') == std::string_view::npos)
     return Result::ok(std::string(text));
@@ -53,11 +53,6 @@ inline constexpr auto decoded_text =
            : c >= 'a' && c <= 'f' ? c - 'a' + 10
            : c >= 'A' && c <= 'F' ? c - 'A' + 10
                                   : -1;
-  };
-
-  const auto outOfRange = [&](std::size_t begin, std::size_t end) {
-    return Result::err("Escape '" + std::string(text.substr(begin, end - begin))
-                       + "' is out of range");
   };
 
   // Writes a code point as UTF-8.
@@ -77,6 +72,12 @@ inline constexpr auto decoded_text =
       value += static_cast<char>(0x80 | ((c >> 6) & 63));
       value += static_cast<char>(0x80 | (c & 63));
     }
+  };
+  const auto putByte = [&](std::uint32_t byte) {
+    if (codes)
+      put(byte);
+    else
+      value += static_cast<char>(byte);
   };
 
   for (std::size_t i = 0; i < text.size();) {
@@ -114,14 +115,11 @@ inline constexpr auto decoded_text =
         break;
       case 'x': {
         const auto first = i;
-        // Past one byte the value stops growing, so any length fits.
         std::uint32_t byte = 0;
-        for (; i < text.size() && hex(text[i]) >= 0; ++i)
-          byte = std::min<std::uint32_t>(
-              byte * 16 + static_cast<std::uint32_t>(hex(text[i])), 0x100);
+        for (; i < text.size() && i < first + 2 && hex(text[i]) >= 0; ++i)
+          byte = byte * 16 + static_cast<std::uint32_t>(hex(text[i]));
         if (i == first) return Result::err("'\\x' needs a hexadecimal digit");
-        if (byte > 0xFF) return outOfRange(begin, i);
-        value += static_cast<char>(byte);
+        putByte(byte);
         break;
       }
       case 'u':
@@ -148,8 +146,11 @@ inline constexpr auto decoded_text =
                k < 3 && i < text.size() && text[i] >= '0' && text[i] <= '7';
                ++k)
             byte = byte * 8 + static_cast<std::uint32_t>(text[i++] - '0');
-          if (byte > 0xFF) return outOfRange(begin, i);
-          value += static_cast<char>(byte);
+          if (byte > 0xFF)
+            return Result::err("Escape '"
+                               + std::string(text.substr(begin, i - begin))
+                               + "' is out of range");
+          putByte(byte);
         } else
           // `\\`, `\"`, `\'` and `\?`, or an unknown escape: the character.
           value += c;
@@ -157,15 +158,24 @@ inline constexpr auto decoded_text =
   }
 
   return Result::ok(std::move(value));
+}
+
+// The value of a STRING, and of a CHAR.
+inline constexpr auto decoded_text = [](std::string_view text) {
+  return decoded(text, false);
+};
+inline constexpr auto decoded_char = [](std::string_view text) {
+  return decoded(text, true);
 };
 
 // A STRING or CHAR that is only ever read decoded.
-inline constexpr auto quoted_value =
+template <auto decode>
+inline constexpr auto quoted =
     [](std::string_view text) -> cursiv::ConversionResult<std::string> {
   const auto written = quoted_text(text);
   if (!written)
     return cursiv::ConversionResult<std::string>::err(written.error.message);
-  return decoded_text(*written.value);
+  return decode(*written.value);
 };
 
 // An integer literal as C++ spells it. A time-suffixed one is written in

@@ -151,31 +151,40 @@ void XsmpsedValidator::checkSetProperty(
 void XsmpsedValidator::checkExecuteTask(
     const ExecuteTask& node, cursiv::ValidationAcceptor& accept) const {
   checkTemplateArguments(node.parameter, accept);
-  if (!node.root || node.root->unsafe || !node.task.get()) return;
+  if ((node.root && node.root->unsafe) || !node.task.get()) return;
 
+  // The Component a task runs on; an Assembly stands for its root model.
+  const auto contextOf = [](const Task* task) -> const Component* {
+    if (!task) return nullptr;
+    if (auto* assembly = task->context.get<Assembly>())
+      return cursiv::ast_cast<Component>(targetType(assembly->model));
+    return task->context.get<Component>();
+  };
   // Twice: an Assembly Instance gives its root model, then that model's
-  // Component.
-  const auto* actual = cursiv::ast_cast<Component>(
-      targetType(targetType(pathTarget(node.root))));
+  // Component. With no root path, the task runs where its caller does.
+  const auto* actual = node.root
+                           ? cursiv::ast_cast<Component>(
+                                 targetType(targetType(pathTarget(node.root))))
+                           : contextOf(cursiv::containerOfType<Task>(&node));
+  const auto* expected = contextOf(node.task.get());
 
-  const auto* task = node.task.get();
-  const Component* expected = task->context.get<Component>();
-  // An Assembly context stands for the Component of its root model.
-  if (auto* assembly = task->context.get<Assembly>())
-    expected = cursiv::ast_cast<Component>(targetType(assembly->model));
-
-  if (actual && expected && !isBaseOfComponent(expected, actual))
-    accept
-        .error(node,
-               "The root path shall resolve to a Component compatible with "
-               "the execution context of task "
-                   + std::string(node.task.refText) + ".")
-        .property<&ExecuteTask::root>();
+  if (actual && expected && !isBaseOfComponent(expected, actual)) {
+    const auto message = std::string(node.root ? "The root path shall resolve "
+                                                 "to a Component"
+                                               : "The calling task shall have "
+                                                 "an execution context")
+                         + " compatible with the execution context of task "
+                         + std::string(node.task.refText) + ".";
+    if (node.root)
+      accept.error(node, message).property<&ExecuteTask::root>();
+    else
+      accept.error(node, message).property<&ExecuteTask::task>();
+  }
 }
 
 void XsmpsedValidator::checkTransfer(const Transfer& node,
                                      cursiv::ValidationAcceptor& accept) const {
-  checkFieldConnection(node, node.outputFieldPath, node.inputFieldPath, accept);
+  checkFieldConnection(node.outputFieldPath, node.inputFieldPath, accept);
 }
 
 }  // namespace xsmp

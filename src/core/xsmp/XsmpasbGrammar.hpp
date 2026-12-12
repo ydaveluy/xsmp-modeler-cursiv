@@ -55,20 +55,20 @@ subscribe step -> "PlatformReady"
              + assign<&xsmp::GlobalEventHandler::globalEventName>(
                  ref<DecodedString>)> {};
 
-  struct OperationCall
-      : rule<kw<"call">.doc<R"(`call <operation>(<parameter = value, ...>)`
+  struct OperationCall : rule<kw<"call">.doc<R"(`call <operation>(<arguments>)`
 
 Invokes one published operation of the current configured or current model instance.
+Arguments are named assignments separated by commas. The parentheses are literal and remain required for an empty call such as `call reset()`.
 
 **Example**
 ```xsmp
 call apply(requestedMode = demo.foundation.Mode.Nominal)
 ```)">() + assign<&xsmp::OperationCall::operation>(ref<LocalOperation>)
-             + lit<"(">
-             + many(
-                 append<&xsmp::OperationCall::parameters>(ref<ParameterValue>),
-                 lit<",">)
-             + lit<")">> {};
+                              + lit<"(">
+                              + many(append<&xsmp::OperationCall::parameters>(
+                                         ref<ParameterValue>),
+                                     lit<",">)
+                              + lit<")">> {};
 
   struct PropertyValue
       : rule<kw<"property">.doc<R"(`property <property> = <value>`
@@ -145,11 +145,13 @@ configure avionics
                  ref<ModelInstance> | ref<AssemblyInstance>)> {};
 
   struct Assembly
-      : rule<create<xsmp::Assembly>
-             + kw<"assembly">.doc<R"(`assembly [<parameter, ...>] <name>`
+      : rule<
+            create<xsmp::Assembly>
+            + kw<"assembly">.doc<R"(`assembly [<template-parameter-list>] <name>`
 
 Declares an XSMP assembly document.
 An assembly defines one root model instance, optional template parameters and optional component configurations that override state or behavior inside the assembly tree.
+The optional template list includes literal angle brackets, for example `<Lane = "Ops">`.
 
 **Example**
 ```xsmp
@@ -158,17 +160,17 @@ Root: demo.orbit.Platform
 {
 }
 ```)">()
-             + option(lit<"<">
-                      + some(append<&xsmp::Assembly::parameters>(
-                                 ref<TemplateParameter>),
-                             lit<",">)
-                      + lit<">">)
-             + assign<&xsmp::NamedElement::name>(ref<ValidID>)
-             + many(append<&xsmp::Assembly::configurations>(
-                 ref<AssemblyComponentConfiguration>))
-             + assign<&xsmp::Assembly::model>(ref<ModelInstance>)
-             + many(append<&xsmp::Assembly::configurations>(
-                 ref<AssemblyComponentConfiguration>))> {};
+            + option(lit<"<">
+                     + some(append<&xsmp::Assembly::parameters>(
+                                ref<TemplateParameter>),
+                            lit<",">)
+                     + lit<">">)
+            + assign<&xsmp::NamedElement::name>(ref<ValidID>)
+            + many(append<&xsmp::Assembly::configurations>(
+                ref<AssemblyComponentConfiguration>))
+            + assign<&xsmp::Assembly::model>(ref<ModelInstance>)
+            + many(append<&xsmp::Assembly::configurations>(
+                ref<AssemblyComponentConfiguration>))> {};
 
   using entry = Assembly;
 };

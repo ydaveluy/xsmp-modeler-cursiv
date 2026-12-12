@@ -1,3 +1,4 @@
+#include <xsmp/python/PythonGenerator.hpp>
 #include <xsmp/utils/FileWriter.hpp>
 
 #include "Contributions.hpp"
@@ -10,9 +11,11 @@ namespace {
 // Expands `@PROJECT_NAME@` and `@PROJECT_IDENTIFIER@` in a template.
 std::string render(std::string text, std::string_view name) {
   const auto identifier = projectIdentifier(name);
+  const auto package = pythonName(identifier);
   for (const auto& [key, value] :
        {std::pair<std::string_view, std::string_view>{"@PROJECT_NAME@", name},
-        {"@PROJECT_IDENTIFIER@", identifier}}) {
+        {"@PROJECT_IDENTIFIER@", identifier},
+        {"@PYTHON_PACKAGE@", package}}) {
     for (std::size_t at = 0; (at = text.find(key, at)) != std::string::npos;
          at += value.size())
       text.replace(at, key.size(), value);
@@ -108,15 +111,14 @@ testpaths = python
   {
     const auto file =
         directory
-        / render("python/@PROJECT_IDENTIFIER@/test_@PROJECT_IDENTIFIER@.py",
-                 name);
+        / render("python/@PYTHON_PACKAGE@/test_@PROJECT_IDENTIFIER@.py", name);
     writeFileIfMissing(file, render(R"XSMP_TPL(import ecss_smp
 import xsmp
-import @PROJECT_IDENTIFIER@
+import @PYTHON_PACKAGE@
 
 class Test@PROJECT_IDENTIFIER@(xsmp.unittest.TestCase):
     try:
-        sim: @PROJECT_IDENTIFIER@._test_@PROJECT_IDENTIFIER@.Simulator
+        sim: @PYTHON_PACKAGE@._test_@PROJECT_IDENTIFIER@.Simulator
     except AttributeError:
         pass
     

@@ -1,9 +1,12 @@
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cursiv/syntax-tree/AstNode.hpp>
+#include <cursiv/syntax-tree/CstUtils.hpp>
 #include <format>
 #include <unordered_set>
 #include <vector>
+#include <xsmp/LiteralConversions.hpp>
 #include <xsmp/ast.hpp>
 #include <xsmp/solver/Solver.hpp>
 #include <xsmp/utils/TreeUtils.hpp>
@@ -168,7 +171,8 @@ bool isRecursiveTypeImpl(const Type* parent, const Type* other,
   }
   if (const auto* structure = cursiv::ast_cast<const Structure>(other)) {
     for (const auto* element : structure->elements) {
-      if (const auto* field = cursiv::ast_cast<const Field>(element)) {
+      if (const auto* field = cursiv::ast_cast<const Field>(element);
+          field && !isStaticAttribute(*field)) {
         if (isRecursiveTypeImpl(parent, field->type.get(), visited)) {
           return true;
         }
@@ -408,6 +412,10 @@ std::optional<bool> attributeBoolValueOf(const Attribute* attribute) {
   return value->boolean;
 }
 
+bool hasModifier(const VisibilityElement& node, std::string_view text) {
+  return std::ranges::find(node.modifiers, text) != node.modifiers.end();
+}
+
 bool isConstructorAttribute(const NamedElement& element) {
   return attributeBoolValue(element, "Attributes.Constructor").value_or(false);
 }
@@ -608,24 +616,88 @@ std::string cppEscaped(std::string_view text, char delimiter) {
   return result;
 }
 
-std::string getSignature(const NamedElement& member) {
+std::string cppString(const StringLiteral& literal) {
+  const auto parts = cursiv::findNodesForProperty(literal, "value");
+  if (parts.empty()) {
+    std::string joined;
+    for (const auto& part : literal.value) joined += part;
+    return "\"" + cppEscaped(joined) + "\"";
+  }
+  std::string result;
+  for (const auto& part : parts) {
+    if (!result.empty()) result += ' ';
+    const auto written = part.text().substr(1, part.text().size() - 2);
+    result += '"';
+    for (std::size_t i = 0; i < written.size();) {
+      if (written[i] == '\\' && i + 1 < written.size()) {
+        const auto c = written[i + 1];
+        if (c == 'x' && i + 3 < written.size()
+            && std::isxdigit(static_cast<unsigned char>(written[i + 2]))
+            && std::isxdigit(static_cast<unsigned char>(written[i + 3]))) {
+          unsigned byte = 0;
+          std::from_chars(written.data() + i + 2, written.data() + i + 4, byte,
+                          16);
+          result += std::format("\\{:03o}", byte);
+          i += 4;
+          continue;
+        }
+        if (isKnownEscape(c)) {
+          result += written.substr(i, 2);
+          i += 2;
+          continue;
+        }
+        ++i;  // An escape C++ does not know: its character alone.
+      }
+      const auto end = std::min(written.find('\\', i + 1), written.size());
+      result += cppEscaped(written.substr(i, end - i));
+      i = end;
+    }
+    result += '"';
+  }
+  return result;
+}
+
+std::string cppCharacter(std::string_view value) {
+  std::string result = "'";
+  while (!value.empty()) {
+    const auto size = std::max<std::size_t>(utf8CharacterSize(value), 1);
+    const auto code = soleCharacter(value.substr(0, size))
+                          .value_or(static_cast<unsigned char>(value[0]));
+    if (code < 0x20 || code >= 0x7F)
+      result += std::format("\\{:03o}", code);
+    else {
+      if (code == '\\' || code == '\'' || code == '"') result += '\\';
+      result += static_cast<char>(code);
+    }
+    value.remove_prefix(size);
+  }
+  return result + "'";
+}
+
+std::string getSignature(const NamedElement& member, bool memberConst) {
   const auto* operation = cursiv::ast_cast<const Operation>(&member);
   if (operation == nullptr) return std::string(member.name);
   auto signature = std::string(member.name) + "(";
   std::string_view separator;
   for (const auto* parameter : operation->parameter) {
+    if (!parameter) continue;
     signature += separator;
     separator = ", ";
     const auto* type = parameter->type.get();
-    // Attributes win over the default of the direction, so writing a default
-    // out does not make a new overload.
-    if (isConst(*parameter)) signature += "const ";
+    const auto byPointer = isByPointer(*parameter);
+    const auto byReference = isByReference(*parameter);
+    // A const value parameter is the same C++ overload as a plain one.
+    if ((byPointer || byReference) && isConst(*parameter))
+      signature += "const ";
     signature +=
         type ? qualifiedName(*type) : std::string(parameter->type.refText);
-    if (isByPointer(*parameter)) signature += '*';
-    if (isByReference(*parameter)) signature += '&';
+    if (byPointer) signature += '*';
+    if (byReference) signature += '&';
   }
-  return signature + ")";
+  signature += ')';
+  if (memberConst && !isStaticAttribute(*operation) && isConst(*operation))
+    signature += " const";
+  return signature;
 }
 
 std::vector<const Field*> getAllFields(

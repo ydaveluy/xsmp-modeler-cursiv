@@ -4,6 +4,11 @@
 
 namespace xsmp {
 
+// Whether a field is declared as an `::Xsmp::Field` wrapper: a non-static
+// field of a Component, not of a Class type, that is an output,
+// `@Attributes.Failure` or `@Attributes.Forcible`.
+[[nodiscard]] bool isXsmpSdkField(const Field& field);
+
 /// The C++ generator of the "xsmp-sdk" profile. It implements what depends on
 /// the XSMP runtime library (types, components, members, request handlers) and
 /// shares the rest with the other C++ profiles.
@@ -121,9 +126,6 @@ class XsmpSdkGenerator final : public GapPatternCppGenerator {
   [[nodiscard]] std::optional<std::string> notInvokableReason(
       const Operation& operation) const override;
 
-  // Whether a field is declared as an `::Xsmp::Field` wrapper: a non-static
-  // field of a Component, not of a Class type, that is an output,
-  // `@Attributes.Failure` or `@Attributes.Forcible`.
   [[nodiscard]] bool isCdkField(const Field& field) const override;
 
   [[nodiscard]] std::vector<Include> headerIncludesField(

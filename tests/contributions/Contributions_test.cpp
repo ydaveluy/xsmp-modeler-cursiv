@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -8,9 +9,14 @@
 #include <cursiv/workspace/Documents.hpp>
 #include <filesystem>
 #include <future>
+#include <initializer_list>
 #include <mutex>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <tuple>
+#include <vector>
 #include <xsmp/CliWorkspace.hpp>
 #include <xsmp/Contributions.hpp>
 #include <xsmp/DocumentGenerator.hpp>
@@ -18,6 +24,7 @@
 #include <xsmp/ast.hpp>
 #include <xsmp/utils/FileWriter.hpp>
 
+#include "support/DiagnosticTestSupport.hpp"
 #include "support/Files.hpp"
 #include "support/GeneratorTestSupport.hpp"
 
@@ -334,33 +341,38 @@ TEST(Contributions, ASuccessfulGenerationRemovesOnlyWhatItDidNotProduce) {
             "user file");
 }
 
-TEST(Contributions,
-     CountsSmpErrorsInAnyVisibleSourceEvenWithNestedProjectOwner) {
-  auto shared = xsmp::createXsmpSharedServices();
-  xsmp::registerLanguages(*shared);
+TEST(Contributions, NestedSmpErrorsFollowProjectDependencies) {
   xsmp::ScratchDirectory directory;
-  xsmp::writeFileIfChanged(directory.path / "xsmp.project",
-                           "project 'Outer' source '.'\n");
   xsmp::writeFileIfChanged(directory.path / "nested" / "xsmp.project",
                            "project 'Inner' source 'smdl'\n");
-  xsmp::writeFileIfChanged(directory.path / "nested" / "smdl" / "broken.smpcat",
-                           "<Catalogue>");
-  cursiv::initializeRoot(directory.path.string(), *shared);
-  const auto document = shared->documents->getDocument(
-      cursiv::pathToFileUri((directory.path / "xsmp.project").string()));
-  ASSERT_NE(document, nullptr);
-  const auto* project =
-      cursiv::ast_cast<xsmp::Project>(document->parseResult.value);
-  ASSERT_NE(project, nullptr);
-  const auto errors = xsmp::projectSourceErrors(*shared, *project);
-  ASSERT_EQ(errors.size(), 1);
-  EXPECT_EQ(
-      errors.front().first,
-      cursiv::pathToFileUri(
-          (directory.path / "nested" / "smdl" / "broken.smpcat").string()));
-  const auto report = xsmp::generateProject(*shared, *project);
-  EXPECT_TRUE(report.object().get("generatedProjects").array().empty());
-  ASSERT_EQ(report.object().get("skippedProjects").array().size(), 1);
+  const auto broken = directory.path / "nested" / "smdl" / "broken.smpcat";
+  xsmp::writeFileIfChanged(broken, "<Catalogue>");
+  for (const bool dependsOnInner : {false, true}) {
+    SCOPED_TRACE(dependsOnInner);
+    auto shared = xsmp::createXsmpSharedServices();
+    xsmp::registerLanguages(*shared);
+    const auto descriptor = directory.path / "xsmp.project";
+    xsmp::writeFileIfChanged(
+        descriptor, dependsOnInner
+                        ? "project 'Outer' source '.' dependency 'Inner'\n"
+                        : "project 'Outer' source '.'\n");
+    cursiv::initializeRoot(directory.path.string(), *shared);
+    const auto document = shared->documents->getDocument(
+        cursiv::pathToFileUri(descriptor.string()));
+    ASSERT_NE(document, nullptr);
+    const auto* project =
+        cursiv::ast_cast<xsmp::Project>(document->parseResult.value);
+    ASSERT_NE(project, nullptr);
+    const auto errors = xsmp::projectSourceErrors(*shared, *project);
+    ASSERT_EQ(errors.size(), dependsOnInner ? 1u : 0u);
+    if (dependsOnInner)
+      EXPECT_EQ(errors.front().first, cursiv::pathToFileUri(broken.string()));
+    const auto report = xsmp::generateProject(*shared, *project);
+    EXPECT_EQ(report.object().get("generatedProjects").array().size(),
+              dependsOnInner ? 0u : 1u);
+    EXPECT_EQ(report.object().get("skippedProjects").array().size(),
+              dependsOnInner ? 1u : 0u);
+  }
 }
 
 TEST(Contributions, ReportsSmpWarningsOfVisibleSourcesOnly) {
@@ -425,3 +437,191 @@ TEST(Contributions, RegistryResolvesAliasesAndRejectsDuplicateIds) {
 
 // A host on Windows names a folder in its own spelling, which a WASI worker
 // would read as one relative name.
+
+namespace {
+
+// The errors of a catalogue whose `Probe` attaches `property` to a field, in a
+// project that selects `profile`, each with the text it underlines.
+std::vector<std::string> wrapperErrors(std::string_view profile,
+                                       std::string_view type,
+                                       std::string_view field,
+                                       std::string_view property,
+                                       std::string_view extra = {}) {
+  auto world = xsmp::generatorWorkspace();
+  auto& shared = world.shared();
+  const auto name = field.find("output") != field.npos  ? "out_storage"
+                    : field.find("input") != field.npos ? "inp_storage"
+                                                        : "fea_storage";
+  auto project = shared.documents->createDocument(
+      "file:///wrappers/xsmp.project",
+      "project 'Wrappers' using 'ECSS_SMP_2025' source 'model'"
+          + (profile.empty() ? std::string()
+                             : " profile '" + std::string(profile) + "'"));
+  const auto text =
+      "catalogue Wrappers namespace wrappers {\n"
+      "/** @uuid 86000000-0000-4000-8000-000000000602 */ public struct Pair "
+      "{ field Int32 value }\n"
+      "/** @uuid 86000000-0000-4000-8000-000000000603 */ public array Values "
+      "= Int32[2]\n"
+      "/** @uuid 86000000-0000-4000-8000-000000000604 */ @SimpleArray public "
+      "array Flat = Int32[2]\n"
+      + std::string(extra)
+      + "\n/** @uuid 86000000-0000-4000-8000-000000000605 */ public model "
+        "Probe"
+      + (profile == "tas-mdk" ? " extends TasMdk.Model" : "") + " {\n"
+      + "/** Backing storage. */ " + std::string(field) + " field "
+      + (type.empty() ? std::string(",") : std::string(type)) + " " + name
+      + "\n" + std::string(property) + " property "
+      + (type.empty() ? std::string("Int32") : std::string(type))
+      + " value -> " + name + "\n} }";
+  auto catalogue = shared.documents->createDocument(
+      "file:///wrappers/model/Wrappers.xsmpcat", text);
+  xsmp::buildDocuments(*shared.documentBuilder, std::vector{project, catalogue},
+                       {.validation = true});
+  std::vector<std::string> errors;
+  for (const auto& diagnostic : catalogue->diagnostics)
+    if (diagnostic.severity == cursiv::DiagnosticSeverity::Error)
+      errors.push_back(
+          diagnostic.message + " @ "
+          + text.substr(diagnostic.range.begin,
+                        diagnostic.range.end - diagnostic.range.begin));
+  return errors;
+}
+
+bool aboutWrappers(const std::string& error) {
+  return error.find("field wrapper") != std::string::npos;
+}
+
+}  // namespace
+
+// A field wrapper of a profile gives its value or a const reference to it, so
+// a getter by reference cannot always return it.
+TEST(Contributions, AttachedReferencesFitTheFieldWrapper) {
+  const std::string temporary =
+      "The XSMP SDK field wrapper converts to a value; an attached Property "
+      "getter cannot return a reference to it.";
+  const std::string readOnly =
+      "The XSMP SDK field wrapper provides only a const reference; the "
+      "attached Property getter cannot return a non-const reference.";
+  const std::string tasTemporary =
+      "The TAS MDK field wrapper converts to a value; an attached Property "
+      "getter cannot return a reference to it.";
+
+  struct Case {
+    std::string_view profile, type, field, property;
+    std::string issue;
+  };
+
+  for (const auto& [profile, type, field, property, issue] :
+       std::initializer_list<Case>{
+           {"xsmp-sdk", "Int32", "output", "@ByReference", readOnly},
+           {"xsmp-sdk", "Int32", "@Mutable output", "@ByReference", readOnly},
+           {"xsmp-sdk", "Int32", "output", "@ByReference @Const(false)",
+            readOnly},
+           {"xsmp-sdk", "Int32", "output", "@ByReference @Const @ConstGetter",
+            ""},
+           {"xsmp-sdk", "Int32", "@Forcible", "@ByReference", readOnly},
+           {"xsmp-sdk", "Int32", "@Forcible", "@ByReference @Const", ""},
+           {"xsmp-sdk", "Int32", "@Failure", "@ByReference", ""},
+           {"xsmp-sdk", "Int32", "@Mutable @Failure",
+            "@ByReference @ConstGetter", ""},
+           {"xsmp-sdk", "Int32", "input", "@ByReference", ""},
+           {"xsmp-sdk", "Int32", "@Forcible(false) @Failure(false)",
+            "@ByReference", ""},
+           {"xsmp-sdk", "Flat", "output", "@ByReference", readOnly},
+           {"xsmp-sdk", "Flat", "output", "@ByReference @Const @ConstGetter",
+            ""},
+           {"xsmp-sdk", "Flat", "@Failure", "@ByReference", ""},
+           {"xsmp-sdk", "Values", "output", "@ByReference @Const", temporary},
+           {"xsmp-sdk", "Values", "@Mutable output",
+            "@ByReference @Const @ConstGetter", temporary},
+           {"xsmp-sdk", "Pair", "output", "@ByReference @Const", temporary},
+           {"xsmp-sdk", "Pair", "output", "@ByReference", temporary},
+           {"xsmp-sdk", "Pair", "@Static output", "@ByReference", ""},
+           {"xsmp-sdk", "Values", "", "@ByReference @Const", ""},
+           {"xsmp-sdk", "Values", "output", "@ByReference writeOnly", ""},
+           {"xsmp-sdk", "Pair", "output", "@ByReference(false)", ""},
+           {"tas-mdk", "Int32", "output", "@ByReference", tasTemporary},
+           {"tas-mdk", "Int32", "output", "@ByReference @Const", tasTemporary},
+           {"tas-mdk", "Int32", "input", "@ByReference @Const @ConstGetter",
+            tasTemporary},
+           {"tas-mdk", "Values", "output", "@ByReference @Const", tasTemporary},
+           {"tas-mdk", "Flat", "output", "@ByReference @Const", tasTemporary},
+           {"tas-mdk", "Pair", "@Mutable input",
+            "@ByReference @Const @ConstGetter", tasTemporary},
+           {"tas-mdk", "Int32", "@Static output", "@ByReference", ""},
+           {"tas-mdk", "Pair", "", "@ByReference @Const", ""},
+           {"tas-mdk", "Values", "output", "@ByReference writeOnly", ""},
+           {"tas-mdk", "Int32", "output", "@ByReference(false)", ""},
+           {"", "Values", "output", "@ByReference @Const", ""},
+           {"esa-cdk", "Values", "output", "@ByReference @Const", ""}}) {
+    SCOPED_TRACE(std::string(profile) + ": " + std::string(type) + " "
+                 + std::string(field) + " / " + std::string(property));
+    auto errors = wrapperErrors(profile, type, field, property);
+    std::erase_if(errors,
+                  [](const auto& error) { return !aboutWrappers(error); });
+    if (issue.empty()) {
+      EXPECT_EQ(errors, std::vector<std::string>{});
+    } else {
+      ASSERT_EQ(errors.size(), 1u);
+      EXPECT_TRUE(errors.front().starts_with(issue + " @ "));
+      EXPECT_TRUE(errors.front().ends_with("_storage"));
+    }
+  }
+  // While editing, the field type is cyclic, missing or unresolved.
+  for (const auto* profile : {"xsmp-sdk", "tas-mdk"}) {
+    SCOPED_TRACE(profile);
+    const auto cyclic =
+        wrapperErrors(profile, "Cycle", "", "@ByReference @Const",
+                      "/** @uuid 86000000-0000-4000-8000-000000000606 */ "
+                      "public array Cycle = Cycle[1]");
+    EXPECT_TRUE(std::ranges::any_of(cyclic, [](const auto& error) {
+      return error.starts_with("Recursive Array Type.");
+    }));
+    EXPECT_FALSE(std::ranges::any_of(cyclic, aboutWrappers));
+    for (const auto* type : {"", "UnknownType"}) {
+      const auto errors =
+          wrapperErrors(profile, type, "output", "@ByReference");
+      EXPECT_FALSE(errors.empty());
+      EXPECT_FALSE(std::ranges::any_of(errors, aboutWrappers));
+    }
+  }
+}
+
+// SMP XML gives each attribute type a default, which the smp tool asks for.
+TEST(Contributions, SmpToolAsksForAttributeDefaults) {
+  for (const auto& [tool, value, warned] :
+       {std::tuple{true, "", true}, std::tuple{false, "", false},
+        std::tuple{true, " = false", false}}) {
+    SCOPED_TRACE(std::string(tool ? "smp" : "none") + value);
+    auto world = xsmp::generatorWorkspace();
+    auto& shared = world.shared();
+    auto project = shared.documents->createDocument(
+        "file:///attributes/xsmp.project",
+        std::string("project 'Attributes' using 'ECSS_SMP_2025' source 'src'")
+            + (tool ? " tool 'smp'" : ""));
+    auto catalogue = shared.documents->createDocument(
+        "file:///attributes/src/Attributes.xsmpcat",
+        std::string("catalogue Attributes namespace ns {\n"
+                    "/** @uuid 33000000-0000-4000-8000-000000000001\n"
+                    " * @usage Model */ public attribute Bool Tag")
+            + value
+            + "\n/** @uuid 33000000-0000-4000-8000-000000000002 */ @Tag(true) "
+              "public model Model {} }");
+    xsmp::buildDocuments(*shared.documentBuilder,
+                         std::vector{project, catalogue}, {.validation = true});
+    for (const auto& d : catalogue->diagnostics)
+      EXPECT_NE(d.severity, cursiv::DiagnosticSeverity::Error) << d.message;
+    EXPECT_EQ(std::ranges::count_if(catalogue->diagnostics,
+                                    [](const auto& d) {
+                                      return d.severity
+                                                 == cursiv::DiagnosticSeverity::
+                                                     Warning
+                                             && d.message
+                                                    == "SMP export requires a "
+                                                       "default value for "
+                                                       "attribute types.";
+                                    }),
+              warned ? 1 : 0);
+  }
+}

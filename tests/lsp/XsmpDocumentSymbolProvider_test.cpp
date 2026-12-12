@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <xsmp/Builtins.hpp>
 
 #include "support/LspTestSupport.hpp"
 
@@ -97,6 +98,23 @@ TEST(XsmpDocumentSymbolProvider, DetailsDeprecatedAndParameterSignatures) {
                 symbol(symbols, "apply(const demo.ILogger&)");
             ASSERT_NE(operation, nullptr);
             EXPECT_EQ(operation->detail, "void");
+          }});
+}
+
+// A const method reads as C++ writes it, which tells it from its overload.
+TEST(XsmpDocumentSymbolProvider, ConstMethodsReadAsConst) {
+  auto world = xsmp::xsmpcatWorkspace();
+  xsmp::loadXsmpcatBuiltins(world.shared<xsmp::XsmpSharedServices>());
+  (void)cursiv::test::expectSymbols(
+      world.language("xsmpcat"),
+      cursiv::test::ExpectedSymbolsCallback{
+          .text = "catalogue Demo\nnamespace demo { public model Probe { def "
+                  "void f() @Const def void f() @Const @Static def void g() "
+                  "} }",
+          .assertion = [](const auto& symbols) {
+            EXPECT_NE(symbol(symbols, "f()"), nullptr);
+            EXPECT_NE(symbol(symbols, "f() const"), nullptr);
+            EXPECT_NE(symbol(symbols, "g()"), nullptr);
           }});
 }
 

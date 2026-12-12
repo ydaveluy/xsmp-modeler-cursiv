@@ -9,6 +9,7 @@
 #include <xsmp/SharedCoreServices.hpp>
 #include <xsmp/solver/Solver.hpp>
 #include <xsmp/utils/TreeUtils.hpp>
+#include <xsmp/utils/Utf8.hpp>
 #include <xsmp/utils/XsmpUtils.hpp>
 #include <xsmp/validation/DeploymentValidator.hpp>
 #include <xsmp/validation/XsmpDocumentValidator.hpp>
@@ -94,9 +95,7 @@ void DeploymentValidator::checkDocument(const Document& node,
 
 void DeploymentValidator::checkPath(const Path& node,
                                     cursiv::ValidationAcceptor& accept) const {
-  const auto* field = cursiv::ast_cast<FieldValue>(node.parent);
-  if (!field || !cursiv::ast_cast<StructureValue>(field->parent))
-    xsmp::checkPath(&node, accept);
+  xsmp::checkPath(&node, accept);
 }
 
 void DeploymentValidator::checkFieldValue(
@@ -113,6 +112,9 @@ namespace {
 bool fitsInt32(std::int64_t value) {
   return std::in_range<std::int32_t>(value);
 }
+
+constexpr std::string_view kInt32TemplateValue =
+    "An Int32 template value shall be between -2147483648 and 2147483647.";
 
 // Whether a path gives its value no type: it is unsafe, or nothing says what it
 // reads in. A context that does not resolve is reported on its own.
@@ -240,8 +242,11 @@ void DeploymentValidator::checkArrayValue(
 
 void DeploymentValidator::checkChar8Value(
     const Char8Value& node, cursiv::ValidationAcceptor& accept) const {
-  if (node.value.size() != 1 && !holdsReportedLiteral(node))
+  if (holdsReportedLiteral(node)) return;
+  if (const auto code = soleCharacter(node.value); !code)
     accept.error(node, "A Char8 value shall contain exactly one character.");
+  else if (*code > 0xFF)
+    accept.error(node, "A Char8 value shall fit in one byte.");
 }
 
 void DeploymentValidator::checkInt32Parameter(
@@ -250,7 +255,7 @@ void DeploymentValidator::checkInt32Parameter(
   if (!node.value)
     accept.error(node, "A template parameter needs a value.");
   else if (!fitsInt32(*node.value))
-    accept.error(node, "Conversion overflow for type Int32.");
+    accept.error(node, kInt32TemplateValue).property<&Int32Parameter::value>();
 }
 
 void DeploymentValidator::checkStringParameter(
@@ -275,7 +280,8 @@ void DeploymentValidator::checkTemplateArguments(
     const auto* parameter = argument->parameter.get();
     const auto* number = cursiv::ast_cast<Int32Argument>(argument);
     if (number && !fitsInt32(number->value))
-      accept.error(*argument, "Conversion overflow for type Int32.");
+      accept.error(*number, kInt32TemplateValue)
+          .property<&Int32Argument::value>();
     if (parameter
         && (number ? !cursiv::ast_cast<Int32Parameter>(parameter)
                    : !cursiv::ast_cast<StringParameter>(parameter)))

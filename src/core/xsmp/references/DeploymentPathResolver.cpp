@@ -1,5 +1,6 @@
 #include <cursiv/workspace/Document.hpp>
 #include <xsmp/DeploymentSemantics.hpp>
+#include <xsmp/utils/XsmpUtils.hpp>
 
 namespace xsmp {
 
@@ -345,7 +346,8 @@ const AstNode* inferDeploymentValueType(const Value* value) {
         target = cursiv::ast_cast<Field>(field->field->reference.get());
       else if (auto* field = cursiv::ast_cast<FieldValue>(element);
                field && field->field) {
-        target = cursiv::ast_cast<Field>(pathTarget(field->field));
+        // A designator names the field that its path starts with.
+        target = cursiv::ast_cast<Field>(resolveSegment(field->field->head));
       } else {
         // A value with no designator takes the next field not named so far.
         while (next < fields.size() && used.contains(fields[next])) ++next;
@@ -451,7 +453,7 @@ std::optional<std::string> concreteName(const NamedElement& node,
 }
 
 bool visitProperties(const AstNode* node,
-                  cursiv::FunctionRef<bool(const NamedElement&)> visitor) {
+                     cursiv::FunctionRef<bool(const NamedElement&)> visitor) {
   return members(node, [&](const AstNode* member) {
     const auto* named = cursiv::ast_cast<NamedElement>(member);
     return !named || visitor(*named);

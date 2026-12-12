@@ -17,6 +17,7 @@
 #include <xsmp/LiteralConversions.hpp>
 #include <xsmp/ast.hpp>
 #include <xsmp/solver/Solver.hpp>
+#include <xsmp/utils/Utf8.hpp>
 #include <xsmp/utils/XsmpUtils.hpp>
 #include <xsmp/validation/IssueCodes.hpp>
 
@@ -299,31 +300,21 @@ std::optional<SolverValue> toFloat(const SolverValue& v, PTK target) {
   return std::nullopt;
 }
 
-// An integer reads as a Unicode code point, written in UTF-8.
+// An integer from 0 to 255 is the character of that code, written in UTF-8.
 std::optional<SolverValue> toCharValue(const SolverValue& v) {
   if (v.type == PTK::Char8) {
     return v;
   }
   if (isIntegralType(v.type)) {
-    const auto cp = trueValue(v);
-    if (cp < 0 || cp > 0x10FFFF) {
+    const auto code = trueValue(v);
+    if (code < 0 || code > 0xFF) {
       return std::nullopt;
     }
-    const auto code = static_cast<std::uint32_t>(cp);
     std::string utf8;
-    if (code <= 0x7F) {
+    if (code < 0x80) {
       utf8.push_back(static_cast<char>(code));
-    } else if (code <= 0x7FF) {
-      utf8.push_back(static_cast<char>(0xC0 | (code >> 6)));
-      utf8.push_back(static_cast<char>(0x80 | (code & 0x3F)));
-    } else if (code <= 0xFFFF) {
-      utf8.push_back(static_cast<char>(0xE0 | (code >> 12)));
-      utf8.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
-      utf8.push_back(static_cast<char>(0x80 | (code & 0x3F)));
     } else {
-      utf8.push_back(static_cast<char>(0xF0 | (code >> 18)));
-      utf8.push_back(static_cast<char>(0x80 | ((code >> 12) & 0x3F)));
-      utf8.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+      utf8.push_back(static_cast<char>(0xC0 | (code >> 6)));
       utf8.push_back(static_cast<char>(0x80 | (code & 0x3F)));
     }
     return makeChar(std::move(utf8));
@@ -338,8 +329,8 @@ std::optional<SolverValue> toCharValue(const SolverValue& v) {
 struct Ctx {
   std::unordered_set<const Constant*> evaluating;
   std::unordered_map<const Constant*, std::optional<SolverValue>> values;
-  // A circular reference was met and not reported yet.
-  bool circular = false;
+  // The first Constant met again while its own value was read.
+  const Constant* cycle = nullptr;
 };
 
 // The value of an integer literal, in the first type that holds it, as in C++:
@@ -492,49 +483,77 @@ PTK promote(PTK self, PTK other) {
   }
 }
 
+// `exact` as a value of `type`: unsigned arithmetic wraps, while a signed
+// result outside its type is `fault`, as in C++.
+std::optional<SolverValue> arithmetic(I128 exact, PTK type,
+                                      std::string& fault) {
+  auto result = makeIntegral(exact, type);
+  if (isSignedIntegral(type) && trueValue(result) != exact) {
+    fault = "Signed arithmetic overflow.";
+    return std::nullopt;
+  }
+  return result;
+}
+
+// `op` on two integral values as in C++: both are promoted and brought to
+// their common type, so that -1 compares as the largest UInt32 to an unsigned
+// operand; a shift takes the type of its promoted left operand. What has no
+// value is `fault`, or nothing for an operator integers do not take.
 std::optional<SolverValue> integralOps(const SolverValue& l,
                                        const SolverValue& r,
-                                       std::string_view op) {
-  const auto a = trueValue(l);
-  const auto b = trueValue(r);
-  const auto t = promote(l.type, r.type);
-  if (op == "|") return makeIntegral(a | b, t);
-  if (op == "&") return makeIntegral(a & b, t);
-  if (op == "^") return makeIntegral(a ^ b, t);
-  if (op == "+") return makeIntegral(a + b, t);
-  if (op == "-") return makeIntegral(a - b, t);
-  if (op == "*") {
-    // The product wraps at the width of the result. Unsigned arithmetic keeps
-    // those low bits without overflowing the signed I128.
-    const auto product = static_cast<U128>(a) * static_cast<U128>(b);
-    return makeIntegral(static_cast<std::uint64_t>(product), t);
+                                       std::string_view op,
+                                       std::string& fault) {
+  if (op == "<<" || op == ">>") {
+    const auto type = promoted(l.type);
+    const auto count = trueValue(r);
+    const auto width = integralWidth(type);
+    if (count < 0) {
+      fault = "Shift amount must be non-negative.";
+    } else if (count >= width) {
+      fault = "Shift amount must be less than the promoted operand width ("
+              + std::to_string(width) + ").";
+    } else {
+      const auto a = trueValue(l);
+      const auto n = static_cast<unsigned>(count);
+      return makeIntegral(
+          op == "<<" ? static_cast<I128>(static_cast<U128>(a) << n) : a >> n,
+          type);
+    }
+    return std::nullopt;
   }
-  if (op == "/")
-    return b == 0 ? std::nullopt : std::optional{makeIntegral(a / b, t)};
-  if (op == "%")
-    return b == 0 ? std::nullopt : std::optional{makeIntegral(a % b, t)};
-  // A shift has the type of its promoted left operand, whatever the right one.
-  const auto shiftType = promoted(l.type);
-  if (op == "<<") {
-    if (b < 0) return std::nullopt;
-    if (b >= 64) return makeIntegral(0, shiftType);
-    const auto shifted = static_cast<U128>(a) << static_cast<unsigned>(b);
-    return makeIntegral(static_cast<std::uint64_t>(shifted), shiftType);
-  }
-  if (op == ">>") {
-    if (b < 0) return std::nullopt;
-    return makeIntegral(
-        b >= 64 ? (a < 0 ? -1 : 0) : a >> static_cast<unsigned>(b), shiftType);
-  }
-  // Comparisons read the true values: unlike C++, a negative value stays below
-  // any UInt64.
+  const auto type = promote(l.type, r.type);
+  const auto a = trueValue(makeIntegral(trueValue(l), type));
+  const auto b = trueValue(makeIntegral(trueValue(r), type));
   if (op == "==") return makeBool(a == b);
   if (op == "!=") return makeBool(a != b);
   if (op == "<") return makeBool(a < b);
   if (op == ">") return makeBool(a > b);
   if (op == "<=") return makeBool(a <= b);
   if (op == ">=") return makeBool(a >= b);
-  return std::nullopt;
+  if (op == "|") return makeIntegral(a | b, type);
+  if (op == "&") return makeIntegral(a & b, type);
+  if (op == "^") return makeIntegral(a ^ b, type);
+  if (op == "+") return arithmetic(a + b, type, fault);
+  if (op == "-") return arithmetic(a - b, type, fault);
+  if (op == "*") {
+    // A signed product of 64-bit values fits I128; an unsigned one keeps its
+    // low bits.
+    return isSignedIntegral(type)
+               ? arithmetic(a * b, type, fault)
+               : makeIntegral(static_cast<I128>(static_cast<U128>(a)
+                                                * static_cast<U128>(b)),
+                              type);
+  }
+  if (op != "/" && op != "%") return std::nullopt;
+  if (b == 0) {
+    fault = "Division by zero.";
+    return std::nullopt;
+  }
+  // The lowest value divided by -1 overflows, and so does its remainder.
+  if (const auto quotient = arithmetic(a / b, type, fault);
+      op == "/" || !quotient)
+    return quotient;
+  return makeIntegral(a % b, type);
 }
 
 std::optional<SolverValue> floatOps(const SolverValue& l, const SolverValue& r,
@@ -554,21 +573,6 @@ std::optional<SolverValue> floatOps(const SolverValue& l, const SolverValue& r,
   if (op == ">") return makeBool(a > b);
   if (op == "<=") return makeBool(a <= b);
   if (op == ">=") return makeBool(a >= b);
-  return std::nullopt;
-}
-
-std::optional<SolverValue> boolOps(const SolverValue& l, const SolverValue& r,
-                                   std::string_view op) {
-  if (op == "==") return makeBool(l.boolean == r.boolean);
-  if (op == "!=") return makeBool(l.boolean != r.boolean);
-  if (op == "<")
-    return makeBool(static_cast<int>(l.boolean) < static_cast<int>(r.boolean));
-  if (op == ">")
-    return makeBool(static_cast<int>(l.boolean) > static_cast<int>(r.boolean));
-  if (op == "<=")
-    return makeBool(static_cast<int>(l.boolean) <= static_cast<int>(r.boolean));
-  if (op == ">=")
-    return makeBool(static_cast<int>(l.boolean) >= static_cast<int>(r.boolean));
   return std::nullopt;
 }
 
@@ -660,28 +664,21 @@ std::optional<SolverValue> applyBinary(const BinaryOperation& expr,
   const auto rc = category(right);
   std::optional<SolverValue> result;
   if (lc >= 0 && rc >= 0) {
-    // Promote to float if either side is float, else to integral if either is
-    // integral, else bool.
+    // Promote to float if either side is float; else a Bool reads as an Int32.
     if (lc == 2 || rc == 2) {
       const auto ft = lc == 2 ? left.type : right.type;
       const auto l = lc == 2 ? left : *toFloat(left, ft);
       const auto r = rc == 2 ? right : *toFloat(right, ft);
       result = floatOps(l, r, op);
-    } else if (lc == 1 || rc == 1) {
-      const auto it = lc == 1 ? left.type : right.type;
-      const auto l = lc == 1 ? left : *toIntegral(left, it);
-      const auto r = rc == 1 ? right : *toIntegral(right, it);
-      if ((op == "/" || op == "%") && trueValue(r) == 0) {
-        if (accept) accept->error(expr, "Division by zero.");
-        return std::nullopt;
-      }
-      if ((op == "<<" || op == ">>") && trueValue(r) < 0) {
-        if (accept) accept->error(expr, "Shift amount must be non-negative.");
-        return std::nullopt;
-      }
-      result = integralOps(l, r, op);
     } else {
-      result = boolOps(left, right, op);
+      std::string fault;
+      result = integralOps(lc == 0 ? *toIntegral(left, PTK::Int32) : left,
+                           rc == 0 ? *toIntegral(right, PTK::Int32) : right, op,
+                           fault);
+      if (!fault.empty()) {
+        if (accept) accept->error(expr, fault);
+        return std::nullopt;
+      }
     }
   }
 
@@ -713,7 +710,9 @@ std::optional<SolverValue> applyUnary(const UnaryOperation& expr,
       result = makeBool(!operand.boolean);
     }
   } else if (op == "+") {
-    if (isIntegralType(operand.type) || isFloatingType(operand.type)) {
+    if (isIntegralType(operand.type)) {
+      result = makeIntegral(trueValue(operand), promoted(operand.type));
+    } else if (isFloatingType(operand.type)) {
       result = operand;
     }
   } else if (op == "-") {
@@ -731,7 +730,12 @@ std::optional<SolverValue> applyUnary(const UnaryOperation& expr,
         return std::nullopt;
       }
     } else if (isIntegralType(operand.type)) {
-      result = makeIntegral(-value, promoted(operand.type));
+      std::string fault;
+      result = arithmetic(-value, promoted(operand.type), fault);
+      if (!fault.empty()) {
+        if (accept != nullptr) accept->error(expr, fault);
+        return std::nullopt;
+      }
     } else if (isFloatingType(operand.type)) {
       result = makeFloat(-operand.floating, operand.type);
     }
@@ -870,7 +874,7 @@ std::optional<SolverValue> evalValue(const Expression* expression, Ctx& ctx,
       return std::nullopt;
     }
     if (ctx.evaluating.contains(constant)) {
-      ctx.circular = true;
+      if (ctx.cycle == nullptr) ctx.cycle = constant;
       return std::nullopt;
     }
     if (const auto known = ctx.values.find(constant);
@@ -884,10 +888,6 @@ std::optional<SolverValue> evalValue(const Expression* expression, Ctx& ctx,
     auto result = evalValueAsType(constant->value, *constantType, ctx, nullptr);
     ctx.evaluating.erase(constant);
     ctx.values.emplace(constant, result);
-    if (ctx.circular && accept != nullptr) {
-      ctx.circular = false;
-      accept->error(*expression, "The value of this Constant is circular.");
-    }
     return result;
   }
 
@@ -996,8 +996,8 @@ std::optional<SolverValue> checkUnevaluated(const Expression* expression,
 
 // `value` as a `kind`, or nothing when it does not convert. The bounds of a
 // declared type are for `coerceToType`; all that is reported here is a floating
-// value that is not finite and a Char8 of other than one byte, which includes
-// a UTF-8 character beyond ASCII.
+// value that is not finite and a Char8 that is not one character of a code
+// from 0 to 255.
 std::optional<SolverValue> coerceToKind(const SolverValue& value, PTK kind,
                                         const Expression& expression,
                                         Acceptor* accept) {
@@ -1023,9 +1023,12 @@ std::optional<SolverValue> coerceToKind(const SolverValue& value, PTK kind,
   }
   if (kind == PTK::Char8) {
     auto result = toCharValue(value);
-    if (result && accept != nullptr && result->text.size() != 1) {
-      accept->error(expression,
-                    "A 'Char8' shall contain exactly one character.");
+    if (result && accept != nullptr) {
+      if (const auto code = soleCharacter(result->text); !code)
+        accept->error(expression,
+                      "A 'Char8' shall contain exactly one character.");
+      else if (*code > 0xFF)
+        accept->error(expression, "A 'Char8' shall fit in one byte.");
     }
     return result;
   }
@@ -1287,10 +1290,26 @@ PTK getPTK(const Type* type, PTK defaultKind) {
   return defaultKind;
 }
 
+namespace {
+
+// The value of a whole expression: a cycle through its Constants is reported
+// once, on it.
+std::optional<SolverValue> evalRoot(const Expression& expression, Ctx& ctx,
+                                    Acceptor* accept) {
+  auto value = evalValue(&expression, ctx, accept);
+  if (ctx.cycle != nullptr && accept != nullptr)
+    accept->error(expression, "Cyclic constant initializer involving '"
+                                  + fqn(*ctx.cycle) + "'.");
+  return value;
+}
+
+}  // namespace
+
 std::optional<SolverValue> getValue(const Expression* expression,
                                     Acceptor* accept) {
+  if (expression == nullptr) return std::nullopt;
   Ctx ctx;
-  return evalValue(expression, ctx, accept);
+  return evalRoot(*expression, ctx, accept);
 }
 
 std::optional<SolverValue> getValueAs(const Expression* expression,
@@ -1299,7 +1318,7 @@ std::optional<SolverValue> getValueAs(const Expression* expression,
     return std::nullopt;
   }
   Ctx ctx;
-  const auto value = evalValue(expression, ctx, accept);
+  const auto value = evalRoot(*expression, ctx, accept);
   if (!value) {
     return std::nullopt;
   }
@@ -1317,7 +1336,7 @@ std::optional<SolverValue> getValueAs(const Expression* expression, PTK kind,
     return std::nullopt;
   }
   Ctx ctx;
-  const auto value = evalValue(expression, ctx, accept);
+  const auto value = evalRoot(*expression, ctx, accept);
   if (!value) {
     return std::nullopt;
   }

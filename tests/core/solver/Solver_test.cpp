@@ -6,8 +6,10 @@
 #include <cursiv/workspace/Document.hpp>
 #include <limits>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <xsmp/Builtins.hpp>
 #include <xsmp/CliWorkspace.hpp>
@@ -177,7 +179,7 @@ TEST(Solver, IsoDateTimesRetainNanosecondsAndOffsets) {
                                 xsmp::PTK::DateTime));
 }
 
-TEST(Solver, WideProductsAndShiftsWrapAndHugeDurationsAreInvalid) {
+TEST(Solver, UnsignedProductsAndLeftShiftsWrapAndHugeDurationsAreInvalid) {
   auto ws = xsmp::TestWorkspace::withShared<xsmp::XsmpSharedServices>();
   auto& shared = ws.shared<xsmp::XsmpSharedServices>();
   shared.projectManager = std::make_unique<xsmp::ProjectManager>(shared);
@@ -186,9 +188,7 @@ TEST(Solver, WideProductsAndShiftsWrapAndHugeDurationsAreInvalid) {
       xsmp::parse(ws, "xsmpcat", R"(catalogue Arithmetic namespace n {
    struct K {
     constant Smp.UInt64 product = 0xffffffffffffffffUL * 0xffffffffffffffffUL
-    constant Smp.UInt64 wideShift = 1UL << 128
     constant Smp.Int64 signedShift = -1L << 63
-    constant Smp.Int64 rightShift = -1L >> 128
     constant Smp.String8 largeDuration = "P999999999999999999999999999999999D"
     constant Smp.String8 outsideInt64 = "P106752D"
     constant Smp.String8 insideInt64 = "P106751D"
@@ -198,19 +198,12 @@ TEST(Solver, WideProductsAndShiftsWrapAndHugeDurationsAreInvalid) {
       cursiv::ast_cast<xsmp::Catalogue>(document->parseResult.value);
   ASSERT_NE(catalogue, nullptr);
   const auto product = xsmp::getValue(constantValue(*catalogue, "product"));
-  const auto wide = xsmp::getValue(constantValue(*catalogue, "wideShift"));
   const auto signedShift =
       xsmp::getValue(constantValue(*catalogue, "signedShift"));
-  const auto rightShift =
-      xsmp::getValue(constantValue(*catalogue, "rightShift"));
   ASSERT_TRUE(product);
   EXPECT_EQ(product->integral, 1u);
-  ASSERT_TRUE(wide);
-  EXPECT_EQ(wide->integral, 0u);
   ASSERT_TRUE(signedShift);
   EXPECT_EQ(asInt(*signedShift), std::numeric_limits<std::int64_t>::min());
-  ASSERT_TRUE(rightShift);
-  EXPECT_EQ(asInt(*rightShift), -1);
   // A Duration of more than 64 bits, or whose total in nanoseconds does not
   // fit an Int64, is invalid.
   EXPECT_FALSE(xsmp::getValueAs(constantValue(*catalogue, "largeDuration"),
@@ -232,6 +225,14 @@ TEST(Solver, DurationValidationFollowsTheDayTimeDurationOfTheStandard) {
     EXPECT_FALSE(xsmp::isValidDuration(text)) << text;
   EXPECT_EQ(xsmp::durationNanoseconds("-PT1.5S"), -1'500'000'000);
   EXPECT_FALSE(xsmp::durationNanoseconds("PT"));
+  EXPECT_EQ(xsmp::durationNanoseconds("PT9223372036.854775807S"),
+            std::numeric_limits<std::int64_t>::max());
+  EXPECT_FALSE(xsmp::durationNanoseconds("PT9223372036.854775808S"));
+  EXPECT_EQ(xsmp::durationNanoseconds("-PT9223372036.854775808S"),
+            std::numeric_limits<std::int64_t>::min());
+  EXPECT_FALSE(xsmp::durationNanoseconds("-PT9223372036.854775809S"));
+  EXPECT_EQ(xsmp::durationNanoseconds("PT0S"), 0);
+  EXPECT_EQ(xsmp::durationNanoseconds("-PT0.000000001S"), -1);
 }
 
 // A DateTime counts nanoseconds from 2000-01-01T12:00:00Z and holds 64 bits of
@@ -291,6 +292,27 @@ class SolverExpressions : public ::testing::Test {
         cursiv::ast_cast<xsmp::Catalogue>(document->parseResult.value);
     return catalogue ? constantValue(*catalogue, name) : nullptr;
   }
+
+  // The value of the constant `name`, in the type of its expression, and what
+  // its evaluation reports.
+  std::pair<std::optional<xsmp::SolverValue>, std::vector<std::string>>
+  evaluated(std::string_view name) const {
+    std::vector<std::string> messages;
+    auto sink = [&](cursiv::Diagnostic&& diagnostic) {
+      messages.push_back(std::move(diagnostic.message));
+    };
+    cursiv::ValidationAcceptor accept(sink, *document, "xsmp");
+    auto value = xsmp::getValue(expression(name), &accept);
+    return {std::move(value), std::move(messages)};
+  }
+};
+
+// An expression with its expected value and type, checked one by one under
+// the constants `declarations`.
+struct Evaluation {
+  const char* text;
+  std::int64_t value;
+  xsmp::PTK type;
 };
 
 }  // namespace
@@ -442,13 +464,16 @@ TEST_F(SolverExpressions, WhatHasNoValueIsReported) {
     constant Int32 reader = broken
   )",
         true);
-  const std::vector<std::string> circular{
-      "The value of this Constant is circular."};
+  const auto cycle = [](std::string_view name) {
+    return std::vector<std::string>{
+        "Cyclic constant initializer involving 'demo.I." + std::string(name)
+        + "'."};
+  };
   const std::vector<std::string> noValue{
       "A simple constant value is expected."};
-  EXPECT_EQ(messagesOf(*document, expression("first")), circular);
-  EXPECT_EQ(messagesOf(*document, expression("behind")), circular);
-  EXPECT_EQ(messagesOf(*document, expression("itself")), circular);
+  EXPECT_EQ(messagesOf(*document, expression("first")), cycle("second"));
+  EXPECT_EQ(messagesOf(*document, expression("behind")), cycle("first"));
+  EXPECT_EQ(messagesOf(*document, expression("itself")), cycle("itself"));
   EXPECT_EQ(messagesOf(*document, expression("collection")), noValue);
   EXPECT_EQ(messagesOf(*document, expression("pointer")),
             std::vector<std::string>{xsmp::nullptrNeedsAPointer});
@@ -562,24 +587,45 @@ TEST(Solver, DatesAreIsoDateTimes) {
 }
 
 TEST_F(SolverExpressions, FloatToIntegerRefusesFractionsAndOutOfRangeValues) {
-  parse(R"(
-    constant Float64 fraction = 1.5
-    constant Float64 whole = 3.0
-    constant Float64 enormous = 1e300
-    constant Float64 negative = -2.0
-    constant Float64 tooWide = 258.0
-    constant Float64 edge = 255.0
-  )");
-  EXPECT_FALSE(xsmp::getValueAs(expression("fraction"), xsmp::PTK::Int32));
-  const auto whole = xsmp::getValueAs(expression("whole"), xsmp::PTK::Int32);
-  ASSERT_TRUE(whole);
-  EXPECT_EQ(whole->integral, 3u);
-  EXPECT_FALSE(xsmp::getValueAs(expression("enormous"), xsmp::PTK::Int64));
-  EXPECT_FALSE(xsmp::getValueAs(expression("negative"), xsmp::PTK::UInt64));
-  EXPECT_FALSE(xsmp::getValueAs(expression("tooWide"), xsmp::PTK::UInt8));
-  const auto edge = xsmp::getValueAs(expression("edge"), xsmp::PTK::UInt8);
-  ASSERT_TRUE(edge);
-  EXPECT_EQ(edge->integral, 255u);
+  struct Conversion {
+    const char* value;
+    xsmp::PTK type;
+    std::optional<std::int64_t> expected;
+  };
+
+  const Conversion conversions[] = {
+      {"1.5", xsmp::PTK::Int32, std::nullopt},
+      {"3.0", xsmp::PTK::Int32, 3},
+      {"1e300", xsmp::PTK::Int64, std::nullopt},
+      {"1e999", xsmp::PTK::Int32, std::nullopt},
+      {"-2.0", xsmp::PTK::UInt64, std::nullopt},
+      {"-129.0", xsmp::PTK::Int8, std::nullopt},
+      {"-128.0", xsmp::PTK::Int8, -128},
+      {"127.0", xsmp::PTK::Int8, 127},
+      {"128.0", xsmp::PTK::Int8, std::nullopt},
+      {"256.0", xsmp::PTK::Int8, std::nullopt},
+      {"-1.0", xsmp::PTK::UInt8, std::nullopt},
+      {"0.0", xsmp::PTK::UInt8, 0},
+      {"255.0", xsmp::PTK::UInt8, 255},
+      {"256.0", xsmp::PTK::UInt8, std::nullopt},
+      {"4294967295.0", xsmp::PTK::UInt32, 4'294'967'295},
+      {"4294967296.0", xsmp::PTK::UInt32, std::nullopt},
+      {"-9223372036854775808.0", xsmp::PTK::Int64,
+       std::numeric_limits<std::int64_t>::min()},
+      {"9223372036854775808.0", xsmp::PTK::Int64, std::nullopt},
+  };
+  std::string body;
+  for (std::size_t i = 0; i < std::size(conversions); ++i)
+    body += " constant Float64 v" + std::to_string(i) + " = "
+            + conversions[i].value;
+  parse(body);
+  for (std::size_t i = 0; i < std::size(conversions); ++i) {
+    const auto& [value, type, expected] = conversions[i];
+    const auto converted =
+        xsmp::getValueAs(expression("v" + std::to_string(i)), type);
+    ASSERT_EQ(converted.has_value(), expected.has_value()) << value;
+    if (converted) EXPECT_EQ(asInt(*converted), *expected) << value;
+  }
 }
 
 TEST_F(SolverExpressions,
@@ -655,28 +701,36 @@ TEST(Solver, NumericTypesExtendingEachOtherStayUnlinked) {
   EXPECT_FALSE(result.document->diagnostics.empty());
 }
 
-TEST_F(SolverExpressions, Char8LengthCountsUtf8Bytes) {
+// A Char8 is one character of a code from 0 to 255.
+TEST_F(SolverExpressions, Char8IsOneCharacterOfOneByte) {
   parse(
       "constant Char8 ascii = 'a' constant Char8 accented = 'é' constant Char8 "
-      "emoji = '\\U0001F600'");
-  for (const auto& [name, valid] :
-       std::initializer_list<std::pair<std::string_view, bool>>{
-           {"ascii", true}, {"accented", false}, {"emoji", false}}) {
-    std::vector<cursiv::Diagnostic> diagnostics;
+      "last = '\\u00ff' constant Char8 code = 255 constant Char8 next = "
+      "'\\u0100' constant Char8 emoji = '\\U0001F600' constant Char8 two = "
+      "'ab' constant Char8 bytes = '\\xC3\\xA9'");
+  constexpr std::string_view notOne =
+      "A 'Char8' shall contain exactly one character.";
+  constexpr std::string_view notByte = "A 'Char8' shall fit in one byte.";
+  for (const auto& [name, message] :
+       std::initializer_list<std::pair<std::string_view, std::string_view>>{
+           {"ascii", ""},
+           {"accented", ""},
+           {"last", ""},
+           {"code", ""},
+           {"next", notByte},
+           {"emoji", notByte},
+           {"two", notOne},
+           {"bytes", notOne}}) {
+    std::vector<std::string> messages;
     auto sink = [&](cursiv::Diagnostic&& d) {
-      diagnostics.push_back(std::move(d));
+      messages.push_back(std::move(d.message));
     };
     cursiv::ValidationAcceptor accept(sink, *document, "xsmp");
     ASSERT_TRUE(xsmp::getValueAs(expression(name), xsmp::PTK::Char8, &accept))
         << name;
-    if (valid) {
-      EXPECT_TRUE(diagnostics.empty()) << name;
-    } else {
-      ASSERT_EQ(diagnostics.size(), 1u) << name;
-      EXPECT_EQ(diagnostics[0].message,
-                "A 'Char8' shall contain exactly one character.")
-          << name;
-    }
+    EXPECT_EQ(messages, message.empty() ? std::vector<std::string>{}
+                                        : std::vector{std::string(message)})
+        << name;
   }
 }
 
@@ -774,4 +828,206 @@ TEST(Solver,
             0);
   // A date without a zone reads as UTC, whatever the machine.
   EXPECT_EQ(xsmp::parseDateTimeMilliseconds("1970-01-01T00:00:01"), 1000);
+}
+
+namespace {
+
+// Each case of `cases` as the constant `r<i>` after `declarations`.
+std::string casesBody(std::string_view declarations,
+                      std::span<const Evaluation> cases) {
+  std::string body(declarations);
+  for (std::size_t i = 0; i < cases.size(); ++i)
+    body += " constant Int64 r" + std::to_string(i) + " = " + cases[i].text;
+  return body;
+}
+
+}  // namespace
+
+// As in C++, small operands are promoted to Int32, then both operands take a
+// common type; a decimal literal without `u` is signed.
+TEST_F(SolverExpressions, OperandsTakeTheUsualArithmeticConversions) {
+  using enum xsmp::PTK;
+  const Evaluation cases[] = {
+      {"Wide + Tiny", 257, Int32},
+      {"Tiny + Wide", 257, Int32},
+      {"Wide - Tiny", 255, Int32},
+      {"Tiny * Wide", 256, Int32},
+      {"-1 < 1U", 0, Bool},
+      {"1U > -1", 0, Bool},
+      {"-1 == 4294967295U", 1, Bool},
+      {"-1 != 4294967295U", 0, Bool},
+      {"-1 / 2U", 2147483647, UInt32},
+      {"-1 % 3U", 0, UInt32},
+      {"-1L < 1U", 1, Bool},
+      {"-1L < 1UL", 0, Bool},
+      {"Tiny << 8UL", 256, Int32},
+      {"Wide >> 1UL", 128, Int32},
+      {"+Tiny", 1, Int32},
+      {"~Tiny", -2, Int32},
+      {"-SmallUnsigned", -255, Int32},
+      {"true + true", 2, Int32},
+      {"2147483648", 2147483648, Int64},
+      {"-2147483648", -2147483648, Int64},
+      {"4294967295", 4294967295, Int64},
+      {"0xFFFFFFFF", 4294967295, UInt32},
+      {"037777777777", 4294967295, UInt32},
+      {"0xFFFFFFFFL", 4294967295, Int64},
+      {"18446744073709551615UL", -1, UInt64},
+  };
+  parse(casesBody("constant Int8 Tiny = 1 constant UInt8 SmallUnsigned = 255 "
+                  "constant Int32 Wide = 256",
+                  cases),
+        true);
+  for (std::size_t i = 0; i < std::size(cases); ++i) {
+    const auto& [text, expected, type] = cases[i];
+    const auto [value, messages] = evaluated("r" + std::to_string(i));
+    EXPECT_TRUE(messages.empty()) << text;
+    ASSERT_TRUE(value) << text;
+    EXPECT_EQ(value->type, type) << text;
+    if (type == Bool)
+      EXPECT_EQ(value->boolean, expected != 0) << text;
+    else
+      EXPECT_EQ(xsmp::integralValueOf(*value), expected) << text;
+  }
+}
+
+// A shift by the width of the promoted left operand or more has no value, as
+// in C++.
+TEST_F(SolverExpressions, ShiftCountsStayBelowThePromotedWidth) {
+  using enum xsmp::PTK;
+  const Evaluation cases[] = {
+      {"1 << 30", 1073741824, Int32},
+      {"1 << 31", -2147483648, Int32},
+      {"1U << 31", 2147483648, UInt32},
+      {"1L << 32", 4294967296, Int64},
+      {"1L << 62", 4611686018427387904, Int64},
+      {"1UL << 63", std::numeric_limits<std::int64_t>::min(), UInt64},
+      {"Tiny << 8UL", 256, Int32},
+      {"1L >> 63", 0, Int64},
+      {"1 << 0", 1, Int32},
+  };
+  const std::pair<const char*, int> refused[] = {
+      {"1 << 32", 32},       {"1 >> 32", 32},   {"1U << 32", 32},
+      {"1L << 64", 64},      {"1UL >> 64", 64}, {"Tiny << 32UL", 32},
+      {"1 << 50000000", 32},
+  };
+  std::string body = casesBody("constant Int8 Tiny = 1", cases);
+  for (std::size_t i = 0; i < std::size(refused); ++i)
+    body += " constant Int64 x" + std::to_string(i) + " = " + refused[i].first;
+  parse(body, true);
+  for (std::size_t i = 0; i < std::size(cases); ++i) {
+    const auto [value, messages] = evaluated("r" + std::to_string(i));
+    EXPECT_TRUE(messages.empty()) << cases[i].text;
+    ASSERT_TRUE(value) << cases[i].text;
+    EXPECT_EQ(value->type, cases[i].type) << cases[i].text;
+    EXPECT_EQ(xsmp::integralValueOf(*value), cases[i].value) << cases[i].text;
+  }
+  for (std::size_t i = 0; i < std::size(refused); ++i) {
+    const auto [value, messages] = evaluated("x" + std::to_string(i));
+    EXPECT_FALSE(value) << refused[i].first;
+    EXPECT_EQ(messages,
+              std::vector<std::string>{
+                  "Shift amount must be less than the promoted operand width ("
+                  + std::to_string(refused[i].second) + ")."})
+        << refused[i].first;
+  }
+}
+
+// A signed result outside its type is an error, as in C++; unsigned
+// arithmetic wraps.
+TEST_F(SolverExpressions, SignedOverflowIsAnError) {
+  using enum xsmp::PTK;
+  const Evaluation cases[] = {
+      {"2147483647 + 1L", 2147483648, Int64},
+      {"Min32 + 1", -2147483647, Int32},
+      {"Min64 + 1L", -9223372036854775807, Int64},
+      {"Min32 / 1", -2147483648, Int32},
+      {"Min64 % 1L", 0, Int64},
+      {"4294967295U + 1U", 0, UInt32},
+      {"0U - 1U", 4294967295, UInt32},
+      {"-1U", 4294967295, UInt32},
+      {"18446744073709551615UL + 1UL", 0, UInt64},
+      {"Tiny + 1", 128, Int32},
+      {"false && (2147483647 + 1)", 0, Bool},
+      {"true || -Min64", 1, Bool},
+  };
+  const char* const refused[] = {
+      "2147483647 + 1",
+      "Min32 - 1",
+      "46341 * 46341",
+      "Min32 / -1",
+      "Min32 % -1",
+      "-Min32",
+      "9223372036854775807L + 1L",
+      "Min64 - 1L",
+      "Min64 * -1L",
+      "Min64 / -1L",
+      "Min64 % -1L",
+      "-Min64",
+  };
+  std::string body = casesBody(
+      "constant Int8 Tiny = 127 constant Int32 Min32 = -2147483647 - 1 "
+      "constant Int64 Min64 = -9223372036854775807L - 1L",
+      cases);
+  for (std::size_t i = 0; i < std::size(refused); ++i)
+    body += " constant Int64 x" + std::to_string(i) + " = " + refused[i];
+  parse(body, true);
+  for (std::size_t i = 0; i < std::size(cases); ++i) {
+    const auto& [text, expected, type] = cases[i];
+    const auto [value, messages] = evaluated("r" + std::to_string(i));
+    EXPECT_TRUE(messages.empty()) << text;
+    ASSERT_TRUE(value) << text;
+    EXPECT_EQ(value->type, type) << text;
+    if (type == Bool)
+      EXPECT_EQ(value->boolean, expected != 0) << text;
+    else
+      EXPECT_EQ(xsmp::integralValueOf(*value), expected) << text;
+  }
+  for (std::size_t i = 0; i < std::size(refused); ++i) {
+    const auto [value, messages] = evaluated("x" + std::to_string(i));
+    EXPECT_FALSE(value) << refused[i];
+    EXPECT_EQ(messages, std::vector<std::string>{"Signed arithmetic overflow."})
+        << refused[i];
+  }
+}
+
+// A leading zero reads as octal with a time unit too, whatever the grouping of
+// the digits.
+TEST_F(SolverExpressions, TimeUnitsKeepTheBaseOfTheirDigits) {
+  const std::pair<const char*, std::int64_t> units[] = {
+      {"ns", 1},
+      {"us", 1'000},
+      {"ms", 1'000'000},
+      {"s", 1'000'000'000},
+      {"mn", 60'000'000'000},
+      {"h", 3'600'000'000'000},
+      {"d", 86'400'000'000'000},
+  };
+  const std::pair<const char*, std::int64_t> literals[] = {
+      {"010", 8}, {"0'10", 8}, {"01'0", 8},  {"10", 10},
+      {"0", 0},   {"000", 0},  {"-010", -8},
+  };
+  std::string body;
+  for (std::size_t u = 0; u < std::size(units); ++u)
+    for (std::size_t l = 0; l < std::size(literals); ++l) {
+      const auto suffix = std::to_string(u) + "_" + std::to_string(l);
+      body += " constant Duration direct" + suffix + " = " + literals[l].first
+              + units[u].first;
+      body += " constant Duration product" + suffix + " = " + literals[l].first
+              + " * 1" + units[u].first;
+    }
+  parse(body, true);
+  for (std::size_t u = 0; u < std::size(units); ++u)
+    for (std::size_t l = 0; l < std::size(literals); ++l) {
+      const auto suffix = std::to_string(u) + "_" + std::to_string(l);
+      for (const auto* form : {"direct", "product"}) {
+        const auto [value, messages] = evaluated(form + suffix);
+        const auto trace = std::string(literals[l].first) + units[u].first;
+        EXPECT_TRUE(messages.empty()) << trace;
+        ASSERT_TRUE(value) << trace;
+        EXPECT_EQ(xsmp::integralValueOf(*value),
+                  literals[l].second * units[u].second)
+            << form << ' ' << trace;
+      }
+    }
 }

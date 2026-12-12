@@ -32,7 +32,7 @@ struct Pair
     ~Pair() = default;
     Pair(const Pair&) = default;
     Pair(Pair&&) = default;
-    Pair(::Smp::Int32 a, ::Smp::Int32 b):
+    Pair(::Smp::Int32 a, ::Smp::Int32 b = ::Smp::Int32{}):
     a(a), b(b) {}
     Pair& operator=(const Pair&) = default;
 

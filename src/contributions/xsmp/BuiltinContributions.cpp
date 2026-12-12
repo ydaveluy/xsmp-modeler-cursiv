@@ -1,3 +1,4 @@
+#include <cursiv/services/ServiceRegistry.hpp>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -8,8 +9,10 @@
 #include <xsmp/esa-cdk/Scaffold.hpp>
 #include <xsmp/python/PythonGenerator.hpp>
 #include <xsmp/smp/SmpService.hpp>
+#include <xsmp/smp/SmpValidator.hpp>
 #include <xsmp/utils/Parallel.hpp>
 #include <xsmp/xsmp-sdk/XsmpSdkGenerator.hpp>
+#include <xsmp/xsmp-sdk/XsmpSdkValidator.hpp>
 
 #include "Contributions.hpp"
 
@@ -30,6 +33,17 @@ Registry makeBuiltinRegistry(const XsmpcatCoreServices& services) {
       scaffold(context.projectDir, context.projectName);
     };
   };
+  // Registers checks of the catalogue language under the contribution.
+  const auto checks = [](auto registerChecks) {
+    return [registerChecks](XsmpSharedCoreServices& shared,
+                            const cursiv::ValidationCategory& category) {
+      registerChecks(
+          const_cast<XsmpcatCoreServices&>(
+              dynamic_cast<const XsmpcatCoreServices&>(
+                  shared.serviceRegistry->getServices({}, "xsmpcat"))),
+          category);
+    };
+  };
 
   registry.add({.id = "smp",
                 .label = "SMP XML",
@@ -43,7 +57,8 @@ Registry makeBuiltinRegistry(const XsmpcatCoreServices& services) {
                 .kind = "tool",
                 .description = "Generate SMP XML artifacts from XSMP models.",
                 .deprecatedAliases = {"org.eclipse.xsmp.tool.smp"},
-                .generatedFolders = {"smdl-gen"}});
+                .generatedFolders = {"smdl-gen"},
+                .validations = {checks(registerSmpValidationChecks)}});
   registry.add(
       {.id = "adoc",
        .label = "AsciiDoc",
@@ -81,7 +96,8 @@ Registry makeBuiltinRegistry(const XsmpcatCoreServices& services) {
                 .defaultSelected = true,
                 .deprecatedAliases = {"org.eclipse.xsmp.profile.xsmp-sdk"},
                 .generatedFolders = {"src-gen"},
-                .scaffolder = scaffolding(scaffoldXsmpSdkProject)});
+                .scaffolder = scaffolding(scaffoldXsmpSdkProject),
+                .validations = {checks(registerXsmpSdkValidationChecks)}});
   registry.add({.id = "esa-cdk",
                 .label = "ESA-CDK",
                 .generators =

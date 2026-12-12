@@ -139,9 +139,10 @@ std::map<std::string_view, std::function<void(DeviceGen*, ::Smp::IRequest*)>> De
     // Handler for Operation setLabel
     {"setLabel",
     [](DeviceGen* component, ::Smp::IRequest *request) {
-        auto p_value = request->GetParameterValue(request->GetParameterIndex("value"));
+        const auto storage_value = request->GetParameterValue(request->GetParameterIndex("value"));
+        auto p_value = static_cast<::Smp::String8>(storage_value);
 
-        component->setLabel(static_cast<::Smp::String8>(p_value));
+        component->setLabel(p_value);
     }},
 
     // Getter handler for Property enabled

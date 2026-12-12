@@ -204,12 +204,14 @@ void loadBuiltinDescriptors(cursiv::SharedCoreServices& shared) {
     const auto tool = contribution.kind == "tool";
     const auto uri = "xsmp:/contributions/" + std::string(id)
                      + (tool ? ".xsmptool" : ".xsmpprofile");
-    if (!shared.documents->hasDocument(uri))
-      documents.push_back(
-          shared.documents
-              ->createDocument(
-                  uri, std::string(tool ? "tool '" : "profile '") + id + "'\n")
-              .get());
+    if (shared.documents->hasDocument(uri)) continue;
+    documents.push_back(
+        shared.documents
+            ->createDocument(
+                uri, std::string(tool ? "tool '" : "profile '") + id + "'\n")
+            .get());
+    for (const auto& registrar : contribution.validations)
+      registrar(xsmpShared, contributionCategory(xsmpShared, id));
   }
   shared.documentBuilder->build(documents, {.validation = false});
 }

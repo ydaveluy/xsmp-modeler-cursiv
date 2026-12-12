@@ -39,7 +39,7 @@ struct Uses
     ~Uses() = default;
     Uses(const Uses&) = default;
     Uses(Uses&&) = default;
-    Uses(::top::inner::Payload p, ::top::inner::Colour c):
+    Uses(::top::inner::Payload p, ::top::inner::Colour c = ::top::inner::Colour{::top::inner::Colour::Red}):
     p(p), c(c) {}
     Uses& operator=(const Uses&) = default;
 

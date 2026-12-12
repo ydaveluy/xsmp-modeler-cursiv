@@ -1,5 +1,7 @@
 #include <xsmp/Builtins.hpp>
 #include <xsmp/Json.hpp>
+#include <xsmp/ast.hpp>
+#include <xsmp/utils/TreeUtils.hpp>
 
 #include "support/LspTestSupport.hpp"
 
@@ -106,6 +108,24 @@ std::string insertion(const ::lsp::CompletionList& list,
   for (auto& item : list.items)
     if (item.label == label) return xsmp::completionText(item);
   return {};
+}
+
+// The snippet with each placeholder replaced by its default text.
+std::string expanded(std::string_view snippet) {
+  std::string out;
+  for (std::size_t i = 0; i < snippet.size();) {
+    if (!snippet.substr(i).starts_with("${")) {
+      out += snippet[i++];
+      continue;
+    }
+    i = snippet.find(':', i) + 1;
+    while (snippet[i] != '}') {
+      if (snippet[i] == '\\') ++i;
+      out += snippet[i++];
+    }
+    ++i;
+  }
+  return out;
 }
 
 }  // namespace
@@ -269,7 +289,7 @@ TEST(DeploymentCompletionProvider,
   for (const auto& [declaration, expected] :
        std::array<std::pair<std::string, std::string>, 2>{
            {{"Root: string", "${1:\"value\"}"},
-            {"Root: string = \"\"", "${1:}"}}}) {
+            {"Root: string = \"\"", "${1:\"\"}"}}}) {
     const auto list =
         completion(world, "xsmpsed",
                    "schedule <" + declaration +
@@ -402,6 +422,39 @@ TEST(DeploymentCompletionProvider,
   EXPECT_TRUE(has(body, "property mode"));
   EXPECT_TRUE(has(body, "trig step"));
   EXPECT_TRUE(has(body, "execute Worker"));
+}
+
+// A string template parameter goes into an execute snippet as written, so the
+// inserted argument parses back to the same value.
+TEST(DeploymentCompletionProvider, ExecuteSnippetsQuoteStringParameters) {
+  auto world = workspace();
+  for (const std::string literal :
+       {R"("platform")", R"("")", R"("a\\b")", R"("quoted \x22value\x22")",
+        R"("$name}")", R"("line\nnext")"}) {
+    const auto head = "schedule <Root = " + literal + ", Count = 7> Demo\n"
+                      "task Worker {}\ntask Main\n{\n ";
+    const auto snippet = insertion(
+        completion(world, "xsmpsed", head + "<|>\n}\n"), "execute Worker");
+    ASSERT_FALSE(snippet.empty()) << literal;
+    const auto document =
+        xsmp::parse(world, "xsmpsed", head + expanded(snippet) + "\n}\n",
+                    "file:///completion/smdl/execute.xsmpsed");
+    EXPECT_TRUE(document->parseResult.diagnostics.empty()) << snippet;
+    const xsmp::StringParameter* parameter = nullptr;
+    const xsmp::StringArgument* argument = nullptr;
+    const xsmp::Int32Argument* count = nullptr;
+    for (const auto* node : xsmp::descendantsOf(*document->parseResult.value)) {
+      if (const auto* found = cursiv::ast_cast<xsmp::StringParameter>(node))
+        parameter = found;
+      if (const auto* found = cursiv::ast_cast<xsmp::StringArgument>(node))
+        argument = found;
+      if (const auto* found = cursiv::ast_cast<xsmp::Int32Argument>(node))
+        count = found;
+    }
+    ASSERT_TRUE(parameter && argument && count) << snippet;
+    EXPECT_EQ(argument->value, parameter->value) << snippet;
+    EXPECT_EQ(count->value, 7) << snippet;
+  }
 }
 
 // Each end of a link is a choice of its own, so what is offered grows with the
@@ -550,6 +603,37 @@ TEST(DeploymentCompletionProvider, AssertionContracts) {
         ASSERT_NE(found, list.items.end());
         EXPECT_NE(found->detail.value_or("").find(expected), std::string::npos);
       }
+    }
+  }
+}
+
+TEST(DeploymentCompletionProvider, CompositeDefaultsFitTheInsertionBudget) {
+  auto world = workspace();
+  std::string wide = "public struct Wide {";
+  for (int i = 0; i < 500; ++i)
+    wide += " field Int32 value" + std::to_string(i);
+  const auto doc = xsmp::parse(world, "xsmpcat",
+      "catalogue Budgets namespace demo { public array Small = Int32[8] "
+      "public array Large = Int32[100000] public array Huge = Int32[4294967296] "
+      "public array Nested = Small[1000] public struct Holder { field Large values } "
+      + wide + "} public model BudgetRoot { field Small small field Large large "
+      "field Huge huge field Nested nested field Holder holder field Wide wide } }",
+      "file:///completion/smdl/Budgets.xsmpcat");
+  ASSERT_TRUE(doc->parseResult.accepted);
+  for (const std::string id : {"xsmpcfg", "xsmpasb"}) {
+    const auto head = std::string(id == "xsmpcfg" ? "configuration C\n/Root"
+                                                  : "assembly A\nRoot")
+                      + ": demo.BudgetRoot {\n ";
+    const auto fields = completion(world, id, head + "<|>\n}");
+    for (const std::string field :
+         {"small", "large", "huge", "nested", "holder", "wide"}) {
+      SCOPED_TRACE(id + "/" + field);
+      const std::string expected =
+          field == "small" ? "[0, 0, 0, 0, 0, 0, 0, 0]" : "value";
+      EXPECT_EQ(insertion(fields, field), field + " = ${1:" + expected + "}");
+      const auto values = completion(world, id, head + field + " = <|>\n}");
+      EXPECT_EQ(has(values, "Default Value"), field == "small");
+      EXPECT_FALSE(has(values, "{...}"));
     }
   }
 }

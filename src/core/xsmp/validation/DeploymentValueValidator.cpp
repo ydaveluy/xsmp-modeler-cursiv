@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <regex>
 #include <set>
 #include <utility>
 #include <xsmp/DeploymentSemantics.hpp>
@@ -10,10 +11,6 @@
 #include <xsmp/validation/IssueCodes.hpp>
 
 namespace xsmp {
-
-bool hasModifier(const VisibilityElement& node, std::string_view text) {
-  return std::ranges::find(node.modifiers, text) != node.modifiers.end();
-}
 
 std::vector<const Field*> valueFields(const AstNode* type) {
   const auto* structure = cursiv::ast_cast<Structure>(type);
@@ -32,6 +29,15 @@ std::optional<std::int64_t> arraySize(const Array& array) {
 }
 
 namespace {
+
+// A runtime DateTime is written to SMP as it stands: it keeps the lexical form
+// of `xs:dateTime`, with a time, a `.` fraction and no year 0000.
+bool isRuntimeDateTime(std::string_view value) {
+  static const std::regex form(
+      R"((?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?)");
+  return std::regex_match(value.begin(), value.end(), form)
+         && isValidDateTime(value);
+}
 
 using Wide = __int128;
 
@@ -160,20 +166,17 @@ void checkValue(const Value* value, const Type* type,
                                   : std::string_view{};
         if (designated->field) initializer = designated->value;
       } else if (const auto* designated = cursiv::ast_cast<FieldValue>(child)) {
-        if (designated->field) {
-          unsafe = designated->field->unsafe;
-          field = cursiv::ast_cast<Field>(pathTarget(designated->field));
-          if (field)
-            named = field->name;
-          else {
-            if (!unsafe)
-              accept.error(*designated->field, "The structure field path '"
-                                                   + pathText(designated->field)
-                                                   + "' does not exist on type "
-                                                   + qualifiedName(*type)
-                                                   + ".");
-            continue;
-          }
+        // A designator, checked as a path, starts at a field and ends at the
+        // type of its value.
+        if (const auto* path = designated->field) {
+          if (const auto* root =
+                  cursiv::ast_cast<Field>(resolveSegment(path->head)))
+            used.insert(root);
+          if (const auto* end =
+                  cursiv::ast_cast<Type>(targetType(pathTarget(path)));
+              end && !path->unsafe)
+            checkValue(designated->value, end, accept);
+          continue;
         }
         initializer = designated->value;
       }
@@ -268,7 +271,7 @@ void checkValue(const Value* value, const Type* type,
       text && !isValidDuration(text->value) && !holdsReportedLiteral(*text))
     accept.error(*value, "The value shall be a valid Duration (e.g: PT1S).");
   if (const auto* text = cursiv::ast_cast<DateTimeValue>(value);
-      text && !isValidDateTime(text->value) && !holdsReportedLiteral(*text))
+      text && !isRuntimeDateTime(text->value) && !holdsReportedLiteral(*text))
     accept.error(
         *value,
         "The value shall be a valid DateTime (e.g: 1970-01-01T00:00:00Z).");
@@ -337,58 +340,49 @@ const ValueType* connectedType(const Path* path) {
 
 using TypePairs = std::set<std::pair<const Type*, const Type*>>;
 
-// Strictly compatible or semantically equivalent, as ECSS-E-ST-40-07 Table 5-4
-// says. `seen` stops at a recursive type, which is reported where it is
-// declared.
+// Arrays match size by size and item by item, structures field by field, and
+// other types by primitive kind, an Enumeration being an Int32. `seen` stops at
+// a recursive type, which is reported where it is declared.
 bool equivalentTypes(const Type* a, const Type* b, TypePairs& seen) {
   if (a == b || !a || !b || !seen.emplace(a, b).second) return true;
 
   const auto* leftArray = cursiv::ast_cast<Array>(a);
   const auto* rightArray = cursiv::ast_cast<Array>(b);
-  if (leftArray && rightArray) {
+  if (leftArray || rightArray) {
+    if (!leftArray || !rightArray) return false;
     const auto left = arraySize(*leftArray), right = arraySize(*rightArray);
-    return (!left || !right || left == right)
-           && equivalentTypes(leftArray->itemType.get(),
+    const auto simple = isSimpleArrayAttribute(*leftArray);
+    if ((left && right && left != right)
+        || simple != isSimpleArrayAttribute(*rightArray))
+      return false;
+    return (!simple && left == 0)
+           || equivalentTypes(leftArray->itemType.get(),
                               rightArray->itemType.get(), seen);
   }
 
-  // Exactly a structure: a class is only equivalent to itself.
-  if (a->type == &cursiv::kAstTypeTag<Structure>
-      && b->type == &cursiv::kAstTypeTag<Structure>) {
+  if (cursiv::ast_cast<Structure>(a) || cursiv::ast_cast<Structure>(b)) {
     const auto left = valueFields(a), right = valueFields(b);
-    return std::ranges::equal(left, right, [&](const auto* f, const auto* g) {
-      return equivalentTypes(f->type.get(), g->type.get(), seen);
-    });
+    return cursiv::ast_cast<Structure>(a) && cursiv::ast_cast<Structure>(b)
+           && std::ranges::equal(
+               left, right, [&](const auto* f, const auto* g) {
+                 return equivalentTypes(f->type.get(), g->type.get(), seen);
+               });
   }
 
-  const auto* leftString = cursiv::ast_cast<String>(a);
-  const auto* rightString = cursiv::ast_cast<String>(b);
-  if (leftString || rightString) {
-    if (!leftString || !rightString) return false;
-    const auto left = getValueAs(leftString->length, PTK::Int64);
-    const auto right = getValueAs(rightString->length, PTK::Int64);
-    return !left || !right || left->integral == right->integral;
-  }
-
-  const auto left = getPTK(a), right = getPTK(b);
-  if (left == PTK::None || left == PTK::Enum) return false;
-  const auto isTime = [](PTK kind) {
-    return kind == PTK::Duration || kind == PTK::DateTime;
+  const auto kind = [](const Type* type) {
+    return cursiv::ast_cast<Enumeration>(type) ? PTK::Int32 : getPTK(type);
   };
-  return left == right || (isTime(left) && right == PTK::Int64)
-         || (left == PTK::Int64 && isTime(right));
+  const auto left = kind(a), right = kind(b);
+  return left == PTK::None || right == PTK::None || left == right;
 }
 
 }  // namespace
 
-void checkFieldConnection(const AstNode& node, const Path* output,
-                          const Path* input,
+void checkFieldConnection(const Path* output, const Path* input,
                           cursiv::ValidationAcceptor& accept) {
   TypePairs seen;
   if (!equivalentTypes(connectedType(output), connectedType(input), seen))
-    accept.error(node,
-                 "The Output and Input Fields shall have the same or a "
-                 "semantically equivalent type.");
+    accept.error(*input, "Connected fields shall have equivalent types.");
 }
 
 void checkEventConnection(const EventLink& link,
@@ -406,25 +400,16 @@ void checkEventConnection(const EventLink& link,
         "The Event Source and the Event Sink shall have the same Event Type.");
 }
 
-// In both, an empty text is an optional value that was not written.
-bool validDuration(std::string_view value) {
-  return value.empty() || isValidDuration(value);
-}
-
-bool validDateTime(std::string_view value) {
-  return value.empty() || isValidDateTime(value);
-}
-
 void checkDuration(const AstNode& node, std::string_view value,
                    std::string_view label, cursiv::ValidationAcceptor& accept) {
-  if (!validDuration(value))
+  if (value.data() && !isValidDuration(value))
     accept.error(
         node, std::string(label) + " shall be a valid Duration (e.g: PT1S).");
 }
 
 void checkDate(const AstNode& node, std::string_view value,
                std::string_view label, cursiv::ValidationAcceptor& accept) {
-  if (!validDateTime(value))
+  if (value.data() && !isRuntimeDateTime(value))
     accept.error(
         node, std::string(label)
                   + " shall be a valid DateTime (e.g: 1970-01-01T00:00:00Z).");

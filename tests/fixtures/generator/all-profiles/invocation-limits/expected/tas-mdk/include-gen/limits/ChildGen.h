@@ -42,6 +42,7 @@ class ChildGen: public ::limits::Probe
 
     virtual ::Smp::Int32 normal(::Smp::Float64 value)=0;
     virtual ::Smp::Int32 fresh()=0;
+    virtual void set(const ::Smp::Int32 value)=0;
 
     // ------------------------------------------------------------------------------------
     // ------------------------- Constructors/Destructor -------------------------
@@ -122,6 +123,16 @@ void ChildGen::PopulateRequestHandlers(
         handlers["fresh"] = [](_Type & component, [[maybe_unused]] ::Smp::IRequest* request) {
             /// Invoke fresh
             request->SetReturnValue({::Smp::PrimitiveTypeKind::PTK_Int32, component.fresh()});
+        };
+    }
+
+    if (handlers.find("set") == handlers.end()) {
+        handlers["set"] = [](_Type & component, [[maybe_unused]] ::Smp::IRequest* request) {
+            ::Smp::Int32 p_value;
+            ::TasMdk::Request::initParameter(p_value, request, "value", ::Smp::PrimitiveTypeKind::PTK_Int32);
+
+            /// Invoke set
+            component.set(p_value);
         };
     }
 }

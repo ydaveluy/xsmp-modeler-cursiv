@@ -38,15 +38,26 @@ TEST_F(DeploymentValueValidatorTest,
 
 // A Char8 holds one byte: a character that takes several UTF-8 bytes is
 // refused.
-TEST_F(DeploymentValueValidatorTest, Char8LengthCountsUtf8Bytes) {
+// A deployed Char8 is one character of a code from 0 to 255.
+TEST_F(DeploymentValueValidatorTest, Char8IsOneCharacterOfOneByte) {
   add("src/unicode.xsmpcat",
       "catalogue Unicode namespace unicode { public model M { field Smp.Char8 "
       "c } }");
-  clean(*build("xsmpcfg",
-               "configuration AsciiConfig /root: unicode.M { c = 'a' }"));
-  const auto accented = build(
-      "xsmpcfg", "configuration AccentedChar /root: unicode.M { c = 'é' }");
-  EXPECT_TRUE(has(*accented, "exactly one character"));
+  for (const auto* good : {"'a'", "'é'", R"('\xE9')", R"('\u00ff')",
+                           R"('\xff')", R"('\377')", R"('\x4')"})
+    clean(*build("xsmpcfg", "configuration Good"
+                                + std::to_string(documents.size())
+                                + " /root: unicode.M { c = " + good + " }"));
+  for (const auto* two : {"'ab'", R"('\xC3\xA9')"})
+    EXPECT_TRUE(has(
+        *build("xsmpcfg", "configuration Two" + std::to_string(documents.size())
+                              + " /root: unicode.M { c = " + two + " }"),
+        "A Char8 value shall contain exactly one character."))
+        << two;
+  EXPECT_TRUE(has(*build("xsmpcfg",
+                         "configuration Wide /root: unicode.M { c = "
+                         "'€' }"),
+                  "A Char8 value shall fit in one byte."));
 }
 
 // A deployed string fits the length its type declares, counted in UTF-8 bytes.
@@ -159,10 +170,15 @@ namespace nested {
  public model Root { field State state }
 })");
   auto document = build("xsmpasb", R"(assembly InvalidStructures
-Root: nested.Root { state = { inner.count = true, inner.missing = 1i32 } }
+Root: nested.Root { state = { inner.count = true, inner.missing = 1i32, absent.count = 2i32 } }
 )");
   EXPECT_TRUE(has(*document, "compatible with type Smp.Int32"));
-  EXPECT_TRUE(has(*document, "structure field path"));
+  EXPECT_TRUE(has(*document,
+                  "The structure field path 'absent.count' does not exist on "
+                  "type nested.State."));
+  EXPECT_TRUE(has(*document,
+                  "The path segment 'missing' shall resolve to a Field of the "
+                  "current Structure value."));
   EXPECT_FALSE(has(*document, "current Component"));
 }
 
@@ -189,23 +205,6 @@ TEST_F(DeploymentValueValidatorTest,
   }
   EXPECT_TRUE(character);
   EXPECT_TRUE(string);
-}
-
-// A Char8 is one byte, whichever way it is written.
-TEST_F(DeploymentValueValidatorTest, ACharIsOneByteAsInCpp) {
-  add("src/bytes.xsmpcat",
-      "catalogue Bytes namespace bytes { public model M { field Smp.Char8 c "
-      "field Smp.Char8 d field Smp.Char8 e } }");
-  clean(*build("xsmpcfg",
-               R"(configuration OneByte /root: bytes.M { c = '\xff' d = '\377'
-e = '\x4' })"));
-  for (const auto* text : {R"('\u00e9')", R"('\xC3\xA9')"})
-    EXPECT_TRUE(
-        has(*build("xsmpcfg", std::string("configuration TwoBytes /root: "
-                                          "bytes.M { c = ")
-                                  + text + " }"),
-            "exactly one character"))
-        << text;
 }
 
 // The length of a string type counts the bytes an escape names.

@@ -222,15 +222,22 @@ DuplicateMemberMap initDuplicatedMembers(const Type& type) {
   return duplicates;
 }
 
+// Whether two Operations of the same container are one C++ method: same
+// parameters, and a static one or the same const.
+bool sameMethod(const Operation& operation, const Operation& other) {
+  return operation.parent == other.parent
+         && getSignature(operation, false) == getSignature(other, false)
+         && (isStaticAttribute(operation) || isStaticAttribute(other)
+             || isConst(operation) == isConst(other));
+}
+
 // Flags `member` when its name collides with an already-seen member (either
 // inherited or an earlier own sibling), then records it so later members see it
-// too. an Operation only collides with a non-Operation, or with a
-// same-signature Operation declared in the SAME container (an exact
-// redeclaration — overriding a base's operation with the same signature is
-// allowed); a Constant/Property only collides with another member declared in
-// the SAME container (shadowing an inherited Constant/Property is allowed);
-// anything else (Field/Association/...) collides on any name match, inherited
-// or not.
+// too. An Operation only collides with a non-Operation or with the same method
+// (overriding a base's operation is allowed); a Constant/Property only collides
+// with another member declared in the SAME container (shadowing an inherited
+// Constant/Property is allowed); anything else (Field/Association/...) collides
+// on any name match, inherited or not.
 void checkDuplicatedMember(DuplicateMemberMap& duplicates,
                            const NamedElement& member, Acceptor& accept) {
   if (member.name.empty()) {
@@ -238,15 +245,15 @@ void checkDuplicatedMember(DuplicateMemberMap& duplicates,
   }
   auto& bucket = duplicates[member.name];
   if (!bucket.empty()) {
+    const auto* operation = cursiv::ast_cast<const Operation>(&member);
+    // An overload in the same bucket is not a collision.
+    const auto collides = [&](const NamedElement* duplicate) {
+      const auto* other = cursiv::ast_cast<const Operation>(duplicate);
+      return !operation || !other || sameMethod(*operation, *other);
+    };
     auto flagged = false;
-    if (cursiv::ast_cast<const Operation>(&member) != nullptr) {
-      flagged = std::ranges::any_of(bucket, [&](const NamedElement* duplicate) {
-        if (cursiv::ast_cast<const Operation>(duplicate) == nullptr) {
-          return true;
-        }
-        return member.parent == duplicate->parent
-               && getSignature(member) == getSignature(*duplicate);
-      });
+    if (operation != nullptr) {
+      flagged = std::ranges::any_of(bucket, collides);
     } else if (cursiv::ast_cast<const Constant>(&member) != nullptr
                || cursiv::ast_cast<const Property>(&member) != nullptr) {
       flagged = std::ranges::any_of(bucket, [&](const NamedElement* duplicate) {
@@ -258,15 +265,8 @@ void checkDuplicatedMember(DuplicateMemberMap& duplicates,
 
     if (flagged) {
       std::vector<cursiv::DiagnosticRelatedInformation> related;
-      const auto* operation = cursiv::ast_cast<const Operation>(&member);
-      const auto signature = operation ? getSignature(member) : std::string{};
-      // List only the real collisions: an overload in the same bucket is not
-      // one.
       for (const auto* duplicate : bucket) {
-        if (operation && cursiv::ast_cast<const Operation>(duplicate)
-            && (signature != getSignature(*duplicate)
-                || member.parent != duplicate->parent))
-          continue;
+        if (!collides(duplicate)) continue;
         const auto* document = duplicate->getDocument();
         if (!document || duplicate->cstNodeId == cursiv::kNoNode) continue;
         const auto& cst = document->parseResult.cst()[duplicate->cstNodeId];
@@ -671,7 +671,7 @@ void XsmpcatValidator::checkArrayType(const Array& arrayType,
   if (arrayType.size == nullptr) {
     accept.error(arrayType, "Missing Array size.").keyword("array");
   } else if (const auto size = getValueAs(arrayType.size, PTK::Int64, &accept);
-             size && integralValueOf(*size) <= 0) {
+             size && integralValueOf(*size) < 0) {
     accept.error(arrayType, "The Array size shall be a positive number.")
         .property<&Array::size>();
   }
@@ -703,7 +703,8 @@ void XsmpcatValidator::checkStructure(const Structure& structure,
       continue;
     }
     checkMemberModifiers(*element, Owner::Structure, accept);
-    if (const auto* field = cursiv::ast_cast<const Field>(element)) {
+    if (const auto* field = cursiv::ast_cast<const Field>(element);
+        field && !isStaticAttribute(*field)) {
       if (isRecursiveMember(structure, field->type.get())) {
         accept.error(*field, "Recursive Field Type.").property<&Field::type>();
       }
@@ -730,7 +731,8 @@ void XsmpcatValidator::checkClass(const Class& clazz, Acceptor& accept) const {
       continue;
     }
     checkMemberModifiers(*element, Owner::Class, accept);
-    if (const auto* field = cursiv::ast_cast<const Field>(element)) {
+    if (const auto* field = cursiv::ast_cast<const Field>(element);
+        field && !isStaticAttribute(*field)) {
       if (isRecursiveMember(clazz, field->type.get())) {
         accept.error(*field, "Recursive Field Type.").property<&Field::type>();
       }
@@ -958,8 +960,9 @@ bool walkAcyclic(const Type& root, const Known& known, const Children& children,
   return true;
 }
 
-// The types that the fields of `type` hold, with its base, or its item type.
-std::vector<const Type*> fieldTypes(const Type& type, bool staticFields) {
+// The types that a value of `type` holds: its item type, or its base and the
+// types of its non-static fields.
+std::vector<const Type*> fieldTypes(const Type& type) {
   std::vector<const Type*> types;
   if (const auto* array = cursiv::ast_cast<const Array>(&type)) {
     if (const auto* item = array->itemType.get()) types.push_back(item);
@@ -974,8 +977,7 @@ std::vector<const Type*> fieldTypes(const Type& type, bool staticFields) {
       types.push_back(base);
   for (const auto* element : structure->elements)
     if (const auto* field = cursiv::ast_cast<const Field>(element);
-        field && field->type.get()
-        && (staticFields || !isStaticAttribute(*field)))
+        field && field->type.get() && !isStaticAttribute(*field))
       types.push_back(field->type.get());
   return types;
 }
@@ -1065,6 +1067,10 @@ void checkValueBounds(const Type& type, const Expression* expr,
               .property<&DesignatedInitializer::field>()
               .data(diagnosticData(InvalidFieldName));
         }
+        if (designated->expr == nullptr)
+          accept
+              .error(*designated, "A designated initializer requires a value.")
+              .data(diagnosticData(MissingValue));
         element = designated->expr;
       }
       if (const auto* fieldType = field->type.get();
@@ -1148,7 +1154,7 @@ XsmpcatValidator::FieldSummary XsmpcatValidator::fieldSummary(
   };
   if (walkAcyclic(
           type, [&](const Type& node) { return summaries.contains(&node); },
-          [](const Type& node) { return fieldTypes(node, false); },
+          [](const Type& node) { return fieldTypes(node); },
           [&](const Type& node) { summaries.emplace(&node, summarize(node)); }))
     return summaries.at(&type);
 
@@ -1174,7 +1180,7 @@ bool XsmpcatValidator::isRecursiveMember(const Type& owner,
     auto& acyclic = graphs->acyclic;
     if (walkAcyclic(
             *type, [&](const Type& node) { return acyclic.contains(&node); },
-            [](const Type& node) { return fieldTypes(node, true); },
+            [](const Type& node) { return fieldTypes(node); },
             [&](const Type& node) { acyclic.insert(&node); }))
       return false;
   }
@@ -1285,6 +1291,28 @@ void XsmpcatValidator::checkProperty(const Property& property,
     }
   }
 
+  // The accessors of an attached field return it by value or by reference.
+  if (const auto* field =
+          property.attachedField ? property.attachedField->get() : nullptr) {
+    if (isByPointer(property))
+      accept
+          .error(property,
+                 "ByPointer is not supported for a Property with an attached "
+                 "field.")
+          .property<&Property::attachedField>();
+    if (!hasModifier(property, "writeOnly") && isByReference(property)
+        && attributeBoolValue(property, "Attributes.ConstGetter")
+               .value_or(false)
+        && !isConst(property)
+        && !attributeBoolValue(*field, "Attributes.Mutable").value_or(false)
+        && !isStaticAttribute(*field))
+      accept
+          .error(property,
+                 "A const Property getter cannot return a non-const reference "
+                 "to a non-mutable, non-static attached field.")
+          .property<&Property::attachedField>();
+  }
+
   std::unordered_set<const Type*> getRaises;
   for (std::size_t i = 0; i < property.getRaises.size(); ++i) {
     const auto* exception = property.getRaises[i].get();
@@ -1319,6 +1347,13 @@ void XsmpcatValidator::checkProperty(const Property& property,
       attributeBoolValueOf(isStatic).value_or(false)) {
     if (cursiv::ast_cast<const Interface>(property.parent) != nullptr) {
       accept.error(*isStatic, "A Property of an Interface shall not be static.")
+          .data(diagnosticData(InvalidAttribute));
+    }
+    if (const auto* constGetter =
+            findAttribute(property, "Attributes.ConstGetter");
+        !hasModifier(property, "writeOnly")
+        && attributeBoolValueOf(constGetter).value_or(false)) {
+      accept.error(*constGetter, "A static Property getter shall not be const.")
           .data(diagnosticData(InvalidAttribute));
     }
     if (const auto* isVirtual = findAttribute(property, "Attributes.Virtual");
@@ -1441,13 +1476,6 @@ void XsmpcatValidator::checkEventType(const EventType& eventType,
 void XsmpcatValidator::checkAttributeType(const AttributeType& attributeType,
                                           Acceptor& accept) const {
   checkModifiers(attributeType, {&isVisibilityModifier}, accept);
-  // The standard's own catalogue declares a few without one, and is not the
-  // user's to change.
-  if (attributeType.default_ == nullptr
-      && !isBuiltinUri(documentOf(attributeType).uri)) {
-    accept.error(attributeType, "An AttributeType shall have a default value.")
-        .keyword("attribute");
-  }
   if (const auto* type = attributeType.type.get(); type != nullptr) {
     checkTypeReferenceExtras<&AttributeType::type>(attributeType, *type,
                                                    accept);

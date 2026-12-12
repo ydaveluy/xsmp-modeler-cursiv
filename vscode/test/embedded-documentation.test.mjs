@@ -26,7 +26,9 @@ test('embedded docs open anchors and expose command links only at code positions
     await state.commands.get('xsmp.openDocumentation')({ page: 'languages/xsmpasb.md', anchor: 'root-structure' });
     assert.equal(state.executed.length, 1); assert.equal(state.executed[0].command, 'markdown.showPreviewToSide'); assert.equal(state.executed[0].args[0].toString(), URI.file(path.join(directory, 'out/docs/languages/xsmpasb.md')).with({ fragment: 'root-structure' }).toString());
     const document = text => ({ languageId: 'xsmpasb', lineAt: () => ({ text }), getWordRangeAtPosition: () => new vscode.Range(new vscode.Position(0, text.indexOf('assembly')), new vscode.Position(0, text.indexOf('assembly') + 8)), getText: range => range?.start.character === 0 && range?.end.character === 4 ? text.slice(0, 4) : range ? 'assembly' : text });
-    assert(state.hovers[0].provideHover(document('assembly Demo\n'), new vscode.Position(0, 1)).contents.value.includes('command:xsmp.openDocumentation?'));
+    const hover = state.hovers[0].provideHover(document('assembly Demo\n'), new vscode.Position(0, 1));
+    assert(hover.contents.value.includes('command:xsmp.openDocumentation?'));
+    assert.deepEqual(plain(hover.contents.isTrusted), { enabledCommands: ['xsmp.openDocumentation'] });
     assert.equal(state.hovers[0].provideHover(document('// assembly Demo\n'), new vscode.Position(0, 4)), undefined);
 });
 
@@ -72,4 +74,13 @@ test('embedded docs read comments and strings from the start of the document', a
     ]) assert.equal(shown('xsmpcat', `${prefix}field Smp.Int32 value = 0`, line => line.lastIndexOf('field')), expected, prefix);
     // A project string has no escape: its final backslash is text.
     assert(shown('xsmpproject', String.raw`project 'demo' source 'C:\' tool 'xsmp.tool.smp'`, line => line.indexOf('tool')));
+});
+
+test('documentation lookup uses only declared languages and keywords', () => {
+    for (const lang of ['xsmpcat', 'xsmpasb', 'xsmplnk', 'xsmpsed', 'xsmpcfg', 'xsmpproject']) {
+        for (const key of ['constructor', '__proto__', ' Constructor '])
+            assert.equal(docs.getEmbeddedDocumentationTarget(lang, key), undefined);
+    }
+    for (const lang of ['constructor', '__proto__', 'toString', 'hasOwnProperty'])
+        assert.equal(docs.getEmbeddedDocumentationTarget(lang, 'struct'), undefined);
 });

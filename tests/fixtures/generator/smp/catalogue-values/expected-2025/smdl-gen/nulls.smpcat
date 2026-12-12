@@ -16,8 +16,8 @@
       </Field>
     </Type>
     <Type Id="nulls.I" Name="I" xsi:type="Catalogue:Interface" Uuid="11111111-0000-4000-8000-000000000217" Visibility="public">
-      <Operation Id="nulls.I.f-Ref" Name="f">
-        <Parameter Id="nulls.I.f-Ref.p" Name="p" Direction="in">
+      <Operation Id="nulls.I.f-nulls.Ref" Name="f">
+        <Parameter Id="nulls.I.f-nulls.Ref.p" Name="p" Direction="in">
           <Type xlink:title="Ref" xlink:href="#nulls.Ref" />
           <Default>nullptr</Default>
         </Parameter>

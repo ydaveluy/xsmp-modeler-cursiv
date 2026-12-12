@@ -7,8 +7,10 @@
 #include <cursiv/workspace/Documents.hpp>
 #include <cursiv/workspace/TextDocument.hpp>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 #include <xsmp/CliWorkspace.hpp>
 #include <xsmp/DeploymentSemantics.hpp>
@@ -274,4 +276,102 @@ TEST(DeploymentPathResolver, DeepBlocksResolveInLinearTime) {
   ASSERT_NE(link, nullptr);
   EXPECT_NE(cursiv::ast_cast<xsmp::Field>(xsmp::pathTarget(link->ownerPath)),
             nullptr);
+}
+
+// An empty template argument is a value: it replaces the default of its
+// parameter in the names of the instances.
+TEST(DeploymentPathResolver, EmptyTemplateArgumentsAreValues) {
+  for (const auto& [suffix, argument, child] :
+       {std::tuple{"", "", "Child"}, std::tuple{"A", "", "ChildA"},
+        std::tuple{"A", "\"\"", "Nested.Child"}}) {
+    SCOPED_TRACE(std::string(suffix) + " " + argument);
+    Paths paths{R"(catalogue Types namespace demo {
+      /** @uuid 5612662f-7784-4c79-b14e-7f63ab20cbf2 */
+      public model Child { public def void reset() }
+      /** @uuid a85d5837-56b5-4fe6-a3b2-13b321724ab3 */
+      public model Root { container Smp.IComponent* children }
+    })"};
+    paths.add("src/base.xsmpasb",
+              std::string("assembly <Suffix=\"") + suffix
+                  + "\"> Base\nRoot: demo.Root { children += Child{Suffix}: "
+                    "demo.Child }");
+    const auto nested = std::string_view(argument) == "\"\"";
+    if (nested)
+      paths.add("src/top.xsmpasb",
+                "assembly Top\nRoot: demo.Root { children += Nested: "
+                "Base<Suffix=\"\"> }");
+    paths.add("src/tasks.xsmpsed",
+              std::string("schedule <Root=\"root\"> Tasks\ntask Main on ")
+                  + (nested ? "Top" : "Base") + " { call " + child
+                  + ".reset() }");
+    paths.build();
+    for (const auto& document : paths.documents | std::views::drop(1))
+      Paths::clean(*document);
+  }
+}
+
+// In an assembly, a structure value names its fields by index and designator,
+// with the bounds and types of the catalogue.
+TEST(DeploymentPathResolver, AssemblyStructurePathsResolveAndValidate) {
+  constexpr std::string_view kTypes = R"(catalogue Demo namespace demo {
+    /** @uuid 1436123a-301a-4ab1-ac97-123679609451 */
+    public array Values = Smp.Int32[2]
+    /** @uuid 2436123a-301a-4ab1-ac97-123679609451 */
+    public struct Payload { field Values values field Smp.Int32 number }
+    /** @uuid 3436123a-301a-4ab1-ac97-123679609451 */
+    public array Payloads = Payload[2]
+    /** @uuid 4436123a-301a-4ab1-ac97-123679609451 */
+    public struct Wrapper { field Payload payload field Payload other }
+    /** @uuid 5436123a-301a-4ab1-ac97-123679609451 */
+    public model Root { field Payload payload field Payloads payloads field Wrapper wrapper }
+  })";
+  const auto assembly = [&](std::string_view value) {
+    auto paths = std::make_unique<Paths>(std::string(kTypes));
+    paths->add("src/demo.xsmpasb", "assembly Runtime Root: demo.Root { "
+                                       + std::string(value) + " }");
+    paths->build();
+    for (const auto& document : paths->documents)
+      EXPECT_TRUE(document->parseResult.accepted) << document->uri;
+    return paths;
+  };
+  for (const auto* value :
+       {"payload = { values[0] = 1i32 }", "payload = { values = [1i32] }",
+        "payload.values[0] = 1i32", "payloads = [{ values[1] = 1i32 }]",
+        "wrapper = { payload = { values[1] = 1i32 } }",
+        "wrapper = { { values[1] = 1i32 } }",
+        "wrapper = { payload.number = 1i32, { values[1] = 1i32 } }",
+        "payload = { values[0] = 1i32, 2i32 }",
+        "payload = { unsafe values[99] = [1i32] }"}) {
+    SCOPED_TRACE(value);
+    const auto paths = assembly(value);
+    const auto& document = *paths->documents.back();
+    for (const auto& diagnostic : document.diagnostics)
+      EXPECT_NE(diagnostic.severity, cursiv::DiagnosticSeverity::Error)
+          << diagnostic.message;
+    for (const auto* node : document.parseResult.nodes())
+      if (const auto* segment =
+              cursiv::ast_cast<xsmp::ConcretePathNamedSegment>(node);
+          segment && !segment->unsafe) {
+        const auto* target = segment->reference.get();
+        if (!target) {
+          ADD_FAILURE() << "unresolved " << segment->reference.refText;
+          continue;
+        }
+        EXPECT_TRUE(target->getDocument()->uri.ends_with("demo.xsmpcat")
+                    || target->getDocument()->uri.ends_with("types.xsmpcat"))
+            << segment->reference.refText;
+      }
+  }
+  for (const auto& [value, message] :
+       {std::pair{"payload = { values[2] = 1i32 }", "out of bounds"},
+        std::pair{"payload = { values[-1] = 1i32 }", "shall not be negative"},
+        std::pair{"payload = { values[99] = [1i32, 2i32] }", "out of bounds"},
+        std::pair{"payload = { values[0] = [1i32] }",
+                  "compatible with type Smp.Int32"},
+        std::pair{"payload = { number[0] = 1i32 }",
+                  "only be applied to array-typed"}}) {
+    SCOPED_TRACE(value);
+    const auto paths = assembly(value);
+    EXPECT_TRUE(Paths::has(*paths->documents.back(), message));
+  }
 }

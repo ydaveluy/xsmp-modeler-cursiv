@@ -76,10 +76,12 @@ TEST(CppGenerator, EveryEscapeHasItsSpellingInEveryPlace) {
       SCOPED_TRACE(cases[i].source);
       const auto& c = cases[i];
       const auto n = std::to_string(i);
-      // A trigraph only reads as one up to C++14, and the SDK is on C++17.
+      // A trigraph only reads as one up to C++14, and the SDK is on C++17: it
+      // adds no backslash to keep one from reading.
       auto spelling = std::string(c.cpp);
       if (const auto at = spelling.find(R"(?\?)");
-          dir == &sdk && at != std::string::npos)
+          dir == &sdk && at != std::string::npos
+          && c.source.find(R"(?\?)") == std::string_view::npos)
         spelling.erase(at + 1, 1);
       for (const auto& expected :
            {" k" + n + "{" + spelling + "};", " f" + n + "{" + spelling + "};",

@@ -38,7 +38,7 @@
       "expected": {
         "contents": {
           "kind": "markdown",
-          "value": "`assembly [<parameter, ...>] <name>`\n\nDeclares an XSMP assembly document.\nAn assembly defines one root model instance, optional template parameters and optional component configurations that override state or behavior inside the assembly tree.\n\n**Example**\n```xsmp\nassembly <Lane = \"Ops\"> OrbitalSegment\nRoot: demo.orbit.Platform\n{\n}\n```"
+          "value": "`assembly [<template-parameter-list>] <name>`\n\nDeclares an XSMP assembly document.\nAn assembly defines one root model instance, optional template parameters and optional component configurations that override state or behavior inside the assembly tree.\nThe optional template list includes literal angle brackets, for example `<Lane = \"Ops\">`.\n\n**Example**\n```xsmp\nassembly <Lane = \"Ops\"> OrbitalSegment\nRoot: demo.orbit.Platform\n{\n}\n```"
         }
       }
     },
@@ -52,7 +52,7 @@
       "expected": {
         "contents": {
           "kind": "markdown",
-          "value": "`schedule [<parameter, ...>] <name> [epoch \"...\"] [mission \"...\"]`\n\nDeclares an XSMP schedule document.\nA schedule contains tasks, events and optional template parameters used to specialize task roots and templated paths.\n\n**Example**\n```xsmp\nschedule <Root = \"platform\"> MissionPlan epoch \"2025-01-01T00:00:00Z\"\ntask Main on demo.Platform\n{\n}\n```"
+          "value": "`schedule [<template-parameter-list>] <name> [epoch \"...\"] [mission \"...\"]`\n\nDeclares an XSMP schedule document.\nA schedule contains tasks, events and optional template parameters used to specialize task roots and templated paths.\nThe optional template list includes literal angle brackets, for example `<Root = \"platform\">`.\n\n**Example**\n```xsmp\nschedule <Root = \"platform\"> MissionPlan epoch \"2025-01-01T00:00:00Z\"\ntask Main on demo.Platform\n{\n}\n```"
         }
       }
     },

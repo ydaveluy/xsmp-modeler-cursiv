@@ -8,6 +8,7 @@
 #include <format>
 #include <map>
 #include <memory>
+#include <optional>
 #include <pugixml.hpp>
 #include <set>
 #include <sstream>
@@ -54,16 +55,25 @@ pugi::xml_node child(pugi::xml_node node, std::string_view name) {
   return {};
 }
 
+// The text of `node`: all its character data and CDATA sections.
+std::string content(pugi::xml_node node) {
+  std::string result;
+  for (const auto c : node.children())
+    if (c.type() == pugi::node_pcdata || c.type() == pugi::node_cdata)
+      result += c.value();
+  return result;
+}
+
 std::string text(pugi::xml_node node, std::string_view name,
                  std::string fallback = {}) {
   auto c = child(node, name);
-  return c ? decodeXmlText(c.text().get()) : std::move(fallback);
+  return c ? decodeXmlText(content(c)) : std::move(fallback);
 }
 
 // A value written as a child element or as an attribute.
 std::string field(pugi::xml_node node, std::string_view name,
                   std::string fallback = {}) {
-  if (const auto c = child(node, name)) return decodeXmlText(c.text().get());
+  if (const auto c = child(node, name)) return decodeXmlText(content(c));
   const auto a = attr(node, name);
   return a.empty() ? std::move(fallback) : a;
 }
@@ -163,42 +173,6 @@ std::string docComment(std::string body) {
   return result + " */\n";
 }
 
-// The doc comment of an element: its description, `extraTags`, then one tag per
-// attribute and child that XSMP has no syntax for. Empty when there is nothing
-// to say.
-std::string comment(pugi::xml_node node,
-                    const std::vector<std::string>& extraTags = {}) {
-  auto body = text(node, "Description");
-  for (const auto& tag : extraTags) {
-    if (!body.empty()) body += '\n';
-    body += tag;
-  }
-  for (const auto* key :
-       {"Id", "Uuid", "Title", "Date", "Creator", "Version", "Category", "Unit",
-        "Namespace", "Location", "Platform", "Usage"}) {
-    auto value = attr(node, key);
-    if (value.empty()) continue;
-    if (!body.empty()) body += '\n';
-    body += "@" + lower(key) + " " + value;
-  }
-  if (boolean(node, "AllowMultiple")) body += "\n@allowMultiple";
-  for (auto c : node.children()) {
-    if (local(c.name()) == "Usage")
-      body += "\n@usage " + decodeXmlText(c.text().get());
-    if (local(c.name()) == "Platform")
-      for (const auto* key : {"Name", "Type", "Namespace", "Location"}) {
-        auto value = attr(c, key);
-        if (value.empty()) continue;
-        body += "\n@"
-                + (std::string_view(key) == "Name" ? std::string("platform")
-                                                   : lower(key))
-                + " " + value;
-      }
-  }
-  if (!boolean(node, "Multicast", true)) body += "\n@singlecast";
-  return docComment(std::move(body));
-}
-
 // Maps the `Id` of each element under `node` to its qualified name, which
 // leaves out the name of a catalogue.
 void indexNames(pugi::xml_node node, std::string prefix,
@@ -213,18 +187,136 @@ void indexNames(pugi::xml_node node, std::string prefix,
     if (c.type() == pugi::node_element) indexNames(c, prefix, names);
 }
 
-// From the `Id` of each element of the builtin libraries to its qualified name.
-// An `Id` there can be opaque, as `_12_1_910029a_`. Read once, by the first
-// link that leaves its document.
-const std::unordered_map<std::string, std::string>& builtinNames(
-    const cursiv::Documents* documents) {
-  static const auto names = [documents] {
-    std::unordered_map<std::string, std::string> result;
-    const auto read = [&result](const cursiv::Document& document) {
-      for (const auto* node : document.parseResult.nodes())
-        if (cursiv::ast_cast<NamedElement>(node))
-          if (auto id = docTag(*node, "id"))
-            result.emplace(std::move(*id), qualifiedName(*node));
+// The scheme of `href`, lower-cased, or nothing. A drive letter is none.
+std::string uriScheme(std::string_view href) {
+  const auto colon = href.find(':');
+  if (colon == href.npos || colon == 0
+      || !std::isalpha(static_cast<unsigned char>(href.front())))
+    return {};
+  const auto scheme = href.substr(0, colon);
+  if (!std::ranges::all_of(scheme, [](unsigned char c) {
+        return std::isalnum(c) || c == '+' || c == '.' || c == '-';
+      }))
+    return {};
+  if (colon == 1 && href.size() > 2 && (href[2] == '/' || href[2] == '\\'))
+    return {};
+  return lower(std::string(scheme));
+}
+
+// `text` with each `%HH` decoded, or nothing when a `%` starts no such escape.
+std::optional<std::string> percentDecoded(std::string_view text) {
+  std::string result;
+  for (std::size_t at = 0; at < text.size(); ++at) {
+    if (text[at] != '%') {
+      result += text[at];
+      continue;
+    }
+    if (at + 2 >= text.size()
+        || !std::isxdigit(static_cast<unsigned char>(text[at + 1]))
+        || !std::isxdigit(static_cast<unsigned char>(text[at + 2])))
+      return std::nullopt;
+    result += static_cast<char>(
+        std::stoi(std::string(text.substr(at + 1, 2)), nullptr, 16));
+    at += 2;
+  }
+  return result;
+}
+
+// What a link can name: its qualified name and its element. A builtin has no
+// element; `type` is then the value type of a builtin attribute type.
+struct Target {
+  std::string name;
+  pugi::xml_node node;
+  std::string type;
+
+  bool operator==(const Target&) const = default;
+};
+
+// The targets of a document by qualified name and by `Id`, which wins.
+using Targets = std::unordered_map<std::string, Target>;
+
+// Adds each `Id` over the qualified names.
+void addIds(Targets& targets,
+            const std::vector<std::pair<std::string, Target>>& ids) {
+  for (const auto& [id, target] : ids) targets.insert_or_assign(id, target);
+}
+
+// The types of a catalogue; the document itself and the tasks of a schedule
+// otherwise.
+Targets targetsOf(pugi::xml_node root) {
+  Targets targets;
+  std::vector<std::pair<std::string, Target>> ids;
+  const auto add = [&](std::string key, Target target, pugi::xml_node node) {
+    if (auto id = attr(node, "Id"); !id.empty()) ids.emplace_back(id, target);
+    targets.insert_or_assign(std::move(key), std::move(target));
+  };
+  if (local(root.name()) == "Catalogue") {
+    const auto visit = [&](const auto& self, pugi::xml_node space,
+                           const std::string& parent) -> void {
+      const auto name = attr(space, "Name");
+      if (name.empty()) return;
+      const auto prefix = parent.empty() ? name : parent + "." + name;
+      for (auto c : space.children())
+        if (local(c.name()) == "Type" && !attr(c, "Name").empty()) {
+          auto qualified = prefix + "." + attr(c, "Name");
+          add(qualified, {qualified, c, {}}, c);
+        }
+      for (auto c : space.children())
+        if (local(c.name()) == "Namespace") self(self, c, prefix);
+    };
+    for (auto c : root.children())
+      if (local(c.name()) == "Namespace") visit(visit, c, {});
+  } else if (const auto name = attr(root, "Name"); !name.empty()) {
+    add(name, {name, root, {}}, root);
+    if (local(root.name()) == "Schedule")
+      for (auto c : root.children())
+        if (local(c.name()) == "Task" && !attr(c, "Name").empty()) {
+          const Target task{name + "." + attr(c, "Name"), c, {}};
+          targets.insert_or_assign(attr(c, "Name"), task);
+          add(task.name, task, c);
+        }
+  }
+  addIds(targets, ids);
+  return targets;
+}
+
+// The target of `fragment`, else of `title`, else the only one whose name ends
+// with `.title`.
+const Target* lookup(const Targets& targets, const std::string& fragment,
+                     const std::string& title) {
+  for (const auto* key : {&fragment, &title})
+    if (const auto at = key->empty() ? targets.end() : targets.find(*key);
+        at != targets.end())
+      return &at->second;
+  if (title.empty()) return nullptr;
+  const auto suffix = "." + title;
+  const Target* match = nullptr;
+  for (const auto& [key, target] : targets)
+    if (target.name.ends_with(suffix)) {
+      if (match && *match != target) return nullptr;
+      match = &target;
+    }
+  return match;
+}
+
+// The targets of the builtin libraries: what they export, by qualified name and
+// by `Id`, including opaque identifiers such as `_12_1_910029a_`.
+const Targets& builtinTargets(const cursiv::Documents* documents) {
+  static const auto targets = [documents] {
+    Targets result;
+    std::vector<std::pair<std::string, Target>> ids;
+    const auto read = [&](const cursiv::Document& document) {
+      for (const auto* node : document.parseResult.nodes()) {
+        if (!cursiv::ast_cast<Namespace>(node) && !cursiv::ast_cast<Type>(node)
+            && !cursiv::ast_cast<EnumerationLiteral>(node)
+            && !cursiv::ast_cast<Constant>(node))
+          continue;
+        Target target{qualifiedName(*node), {}, {}};
+        if (const auto* attribute = cursiv::ast_cast<AttributeType>(node))
+          target.type = attribute->type.refText;
+        if (auto id = docTag(*node, "id")) ids.emplace_back(*id, target);
+        result.insert_or_assign(target.name, std::move(target));
+      }
     };
     std::unique_ptr<XsmpSharedCoreServices> shared;
     for (const auto& source : builtinSources()) {
@@ -243,9 +335,19 @@ const std::unordered_map<std::string, std::string>& builtinNames(
       read(*shared->documentFactory->fromString(std::string(source.text),
                                                 source.uri));
     }
+    addIds(result, ids);
     return result;
   }();
-  return names;
+  return targets;
+}
+
+// The qualified name of a `Type` element, without the name of its catalogue.
+std::string qualifiedName(pugi::xml_node type) {
+  auto result = attr(type, "Name");
+  for (auto owner = type.parent(); local(owner.name()) == "Namespace";
+       owner = owner.parent())
+    result = attr(owner, "Name") + "." + result;
+  return result;
 }
 
 // Renders the parts of an SMP XML document as XSMP text, and collects warnings.
@@ -260,19 +362,16 @@ struct Reader {
   }
 
   std::filesystem::path file;
-  // From `Id` to qualified name, for the input document.
+  // From `Id` to qualified name, for every element of the input document.
   std::unordered_map<std::string, std::string> names;
+  Targets targets;
   std::vector<std::string> warnings;
-  // From qualified name to `Type` element, for the input document.
-  std::unordered_map<std::string, pugi::xml_node> declarationTypes;
   std::vector<std::filesystem::path> searchRoots;
   const cursiv::Documents* documents;
   std::set<std::string>* references;
-  // The other documents, read once each.
+  // The other documents, read once each, and their targets.
   std::map<std::filesystem::path, std::unique_ptr<pugi::xml_document>> external;
-  // From `Id` to qualified name, for each of them.
-  std::map<pugi::xml_node, std::unordered_map<std::string, std::string>>
-      externalNames;
+  std::map<pugi::xml_node, Targets> externalTargets;
   // The files under the search roots by name, from one walk.
   std::optional<
       std::unordered_map<std::string, std::vector<std::filesystem::path>>>
@@ -310,17 +409,21 @@ struct Reader {
   }
 
   // The file that `href` points to: beside the input when it exists there, else
-  // the only match under the search roots. Empty for a URL and for no match,
-  // and for several matches, which also gives a warning.
+  // the only match under the search roots. A relative `href` can be percent
+  // encoded. Empty for another URI scheme and for no match, and for several
+  // matches, which also gives a warning.
   std::filesystem::path externalPath(std::string href, std::string_view label) {
     if (auto hash = href.find('#'); hash != href.npos) href.resize(hash);
     if (href.empty()) return {};
-    if (href.starts_with("file:")) {
+    const auto scheme = uriScheme(href);
+    if (scheme == "file") {
       const auto path = cursiv::fileUriToPath(href);
       if (!path) return {};
       href = *path;
-    } else if (href.find("://") != href.npos)
+    } else if (!scheme.empty())
       return {};
+    else if (auto decoded = percentDecoded(href))
+      href = std::move(*decoded);
     std::ranges::replace(href, '\\', '/');
 
     const std::filesystem::path relative(href);
@@ -376,6 +479,86 @@ struct Reader {
     return root;
   }
 
+  // The doc comment of an element: its description, `extraTags`, then one tag
+  // per attribute and child that XSMP has no syntax for. Empty when there is
+  // nothing to say. An `Id` that the export would give anyway is left out.
+  std::string comment(pugi::xml_node node,
+                      const std::vector<std::string>& extraTags = {}) {
+    auto body = text(node, "Description");
+    const auto addTag = [&](std::string_view tag) {
+      if (!body.empty()) body += '\n';
+      body += tag;
+    };
+    for (const auto& tag : extraTags) addTag(tag);
+    for (const auto* key :
+         {"Id", "Uuid", "Title", "Date", "Creator", "Version", "Category",
+          "Unit", "Namespace", "Location", "Platform", "Usage"}) {
+      auto value = attr(node, key);
+      if (value.empty()
+          || (key == std::string_view("Id") && value == defaultId(node)))
+        continue;
+      addTag("@" + lower(key) + " " + value);
+    }
+    if (boolean(node, "AllowMultiple")) addTag("@allowMultiple");
+    for (auto c : node.children()) {
+      if (local(c.name()) == "Usage")
+        addTag("@usage " + decodeXmlText(content(c)));
+      if (local(c.name()) == "Platform")
+        for (const auto* key : {"Name", "Type", "Namespace", "Location"}) {
+          auto value = attr(c, key);
+          if (value.empty()) continue;
+          addTag(std::string("@")
+                 + (std::string_view(key) == "Name" ? std::string("platform")
+                                                    : lower(key))
+                 + " " + value);
+        }
+    }
+    if (!boolean(node, "Multicast", true)) addTag("@singlecast");
+    return docComment(std::move(body));
+  }
+
+  // The value of the builtin flag `name` applied to `node`, true when it gives
+  // none. Nothing when it is not applied.
+  std::optional<bool> flag(pugi::xml_node node, std::string_view name) {
+    for (auto c : node.children())
+      if (local(c.name()) == "Metadata" && kind(c) == "Attribute"
+          && reference(c, "Type") == name) {
+        const auto value = child(c, "Value");
+        return !value || boolean(value, "Value");
+      }
+    return std::nullopt;
+  }
+
+  // The `Id` that the export gives `node` when it has none: its qualified
+  // name, with the types of an operation's parameters. Empty when an import
+  // cannot know those types.
+  std::string defaultId(pugi::xml_node node) {
+    const auto tag = local(node.name());
+    const auto name = attr(node, "Name");
+    if (tag == "Catalogue") return "_" + name;
+    const auto owner = node.parent();
+    if (tag == "Parameter" && local(owner.name()) == "Operation") {
+      const auto operation = attr(owner, "Id", defaultId(owner));
+      return operation.empty()
+                 ? ""
+                 : operation + "." + (name.empty() ? "return" : name);
+    }
+    std::string result = name;
+    for (auto at = owner; at && at.type() == pugi::node_element;
+         at = at.parent())
+      if (local(at.name()) != "Catalogue" && !attr(at, "Name").empty())
+        result = attr(at, "Name") + "." + result;
+    if (tag == "Operation") {
+      for (auto c : node.children())
+        if (local(c.name()) == "Parameter" && attr(c, "Direction") != "return")
+          return {};
+      if (flag(node, "Attributes.Const").value_or(false)
+          && !flag(node, "Attributes.Constructor").value_or(false))
+        result += "--const-method";
+    }
+    return result;
+  }
+
   // How a warning calls this link.
   static std::string referenceLabel(pugi::xml_node link) {
     const auto name = local(link.name());
@@ -401,9 +584,38 @@ struct Reader {
     return identifier(name);
   }
 
-  // The XSMP text of a link. Its `#fragment` is looked up in this document or
-  // in the other one. Failing that, the title or the fragment itself gives the
-  // name. `__missing__` and a warning when the link has nothing to give.
+  // The target of a link: in this document, in the one it points to, or in a
+  // builtin library. Null when there is none.
+  const Target* target(pugi::xml_node link) {
+    const auto href = attr(link, "href");
+    const auto title = attr(link, "title");
+    const auto hash = href.find('#');
+    const auto fragment = hash == href.npos ? "" : href.substr(hash + 1);
+    if (href.empty() || hash == 0) return lookup(targets, fragment, title);
+    const auto label = referenceLabel(link);
+    const auto root = externalDocument(href, label);
+    const auto file = std::string_view(href).substr(0, hash);
+    if (!root && file != "http://www.ecss.nl/smp/2019/Smdl"
+        && file != "ecss.smp.l2.smpcat")
+      return nullptr;
+    const Target* found;
+    if (root) {
+      const auto [at, fresh] = externalTargets.try_emplace(root);
+      if (fresh) at->second = targetsOf(root);
+      found = lookup(at->second, fragment, title);
+    } else {
+      found = lookup(builtinTargets(documents), fragment, title);
+    }
+    if (!found && !fragment.empty())
+      warn("Could not resolve external " + label + " id '" + fragment
+           + "' from '" + href + "'; falling back to title or fragment text.");
+    return found;
+  }
+
+  // The XSMP text of a link: the name of its target, or else of the element
+  // of this document with that `Id`. Failing that, the title or the fragment
+  // itself gives the name. `__missing__` and a warning when the link has
+  // nothing to give.
   std::string reference(pugi::xml_node link) {
     if (!link) {
       warn("Missing reference; using placeholder.");
@@ -413,35 +625,25 @@ struct Reader {
     auto title = attr(link, "title");
     const auto hash = href.find('#');
     auto fragment = hash == href.npos ? "" : href.substr(hash + 1);
+    const auto here = href.empty() || hash == 0;
+    std::optional<std::string> name;
+    if (const auto* found = target(link))
+      name = found->name;
+    else if (const auto at = names.find(fragment); here && at != names.end())
+      name = at->second;
+    if (name) {
+      if (!here) return identifier(*name);
+      auto root = link;
+      while (root.parent() && root.parent().type() != pugi::node_document)
+        root = root.parent();
+      // Names in a schedule start with the name of the schedule, which XSMP
+      // leaves out.
+      const auto prefix = attr(root, "Name") + ".";
+      if (local(root.name()) == "Schedule" && name->starts_with(prefix))
+        name->erase(0, prefix.size());
+      return localName(link, *name);
+    }
     if (!fragment.empty()) {
-      if (hash == 0) {
-        if (auto at = names.find(fragment); at != names.end()) {
-          auto result = at->second;
-          auto root = link;
-          while (root.parent() && root.parent().type() != pugi::node_document)
-            root = root.parent();
-          // Names in a schedule start with the name of the schedule, which XSMP
-          // leaves out.
-          const auto prefix = attr(root, "Name") + ".";
-          if (local(root.name()) == "Schedule" && result.starts_with(prefix))
-            result.erase(0, prefix.size());
-          return localName(link, result);
-        }
-      } else {
-        const auto label = referenceLabel(link);
-        if (const auto root = externalDocument(href, label)) {
-          const auto [names, fresh] = externalNames.try_emplace(root);
-          if (fresh) indexNames(root, {}, names->second);
-          if (auto at = names->second.find(fragment); at != names->second.end())
-            return identifier(at->second);
-          warn("Could not resolve external " + label + " id '" + fragment
-               + "' from '" + href
-               + "'; falling back to title or fragment text.");
-        }
-        const auto& builtins = builtinNames(documents);
-        if (const auto at = builtins.find(fragment); at != builtins.end())
-          return at->second;
-      }
       const auto qualified = std::ranges::all_of(fragment, [](unsigned char c) {
         return std::isalnum(c) || c == '_' || c == '.';
       });
@@ -488,30 +690,9 @@ struct Reader {
   // The `Type` element that a link points to, here or in another document. Null
   // when it cannot be found.
   pugi::xml_node referencedType(pugi::xml_node link) {
-    if (!link) return {};
-    auto name = reference(link);
-    auto at = declarationTypes.find(name);
-    if (at != declarationTypes.end()) return at->second;
-    const auto href = attr(link, "href");
-    const auto hash = href.find('#');
-    const auto fragment = hash == href.npos ? "" : href.substr(hash + 1);
-    if (const auto full = names.find(fragment); full != names.end())
-      if (const auto type = declarationTypes.find(full->second);
-          type != declarationTypes.end())
-        return type->second;
-    if (!href.empty() && !href.starts_with('#'))
-      if (auto root = externalDocument(href, referenceLabel(link))) {
-        const auto find = [&](const auto& self,
-                              pugi::xml_node node) -> pugi::xml_node {
-          if (local(node.name()) == "Type" && attr(node, "Id") == fragment)
-            return node;
-          for (auto c : node.children())
-            if (auto match = self(self, c)) return match;
-          return {};
-        };
-        return find(find, root);
-      }
-    return {};
+    const auto* found = link ? target(link) : nullptr;
+    return found && local(found->node.name()) == "Type" ? found->node
+                                                        : pugi::xml_node{};
   }
 
   // A value as XSMP text. `catalogue` selects the expression syntax of a
@@ -561,9 +742,9 @@ struct Reader {
             }
         if (!literal.empty()) {
           if (literal.find('.') != literal.npos) return identifier(literal);
-          auto at = names.find(attr(expected, "Id"));
-          return localName(node, at == names.end() ? attr(expected, "Name")
-                                                   : at->second)
+          const auto name = qualifiedName(expected);
+          return (expected.root() == node.root() ? localName(node, name)
+                                                 : identifier(name))
                  + "." + identifier(literal);
         }
       }
@@ -609,15 +790,19 @@ struct Reader {
                + "' is not representable in XSMP and was discarded.");
       }
       std::string result = structure || catalogue ? "{" : "[";
+      // `[2: a, b]`, or `[2:]` without items.
       if (!structure && !catalogue) {
         auto start = field(node, "StartIndex");
-        if (!start.empty() && start != "0") result += start + ": ";
+        if (!start.empty() && start != "0") result += start + ":";
       }
       auto first = true;
       std::size_t positionalIndex = 0;
       for (auto c : node.children())
         if (local(c.name()) == (structure ? "FieldValue" : "ItemValue")) {
-          if (!first) result += ", ";
+          if (!first)
+            result += ", ";
+          else if (result.ends_with(':'))
+            result += ' ';
           first = false;
           auto name = attr(c, "Field");
           if (structure && !name.empty())
@@ -864,7 +1049,7 @@ struct Reader {
       // Accepted as an attribute or as a child element, which wins.
       auto synchronous = boolean(node, "synchronous", true);
       if (const auto value = child(node, "synchronous")) {
-        const std::string_view text = value.text().get();
+        const auto text = content(value);
         if (text == "true" || text == "1")
           synchronous = true;
         else if (text == "false" || text == "0")
@@ -946,17 +1131,17 @@ struct Reader {
     std::string result;
     for (auto c : node.children())
       if (local(c.name()) == "Metadata" && kind(c) == "Attribute") {
-        const auto attributeName = reference(c, "Type");
-        result += "@" + attributeName;
+        result += "@" + reference(c, "Type");
         if (auto value = child(c, "Value")) {
+          const auto* found = target(child(c, "Type"));
           const auto attributeType = referencedType(child(c, "Type"));
           const auto underlying = referencedType(child(attributeType, "Type"));
           auto rendered = typedValue(value, true, "", underlying);
-          // ECSS builtins are represented by standard URIs, not files. The
-          // View attribute's enumeration is nevertheless unambiguous.
-          if (!underlying && attributeName == "Attributes.View"
+          // A builtin attribute type has no element, only its value type.
+          if (found && !found->type.empty() && kind(value) == "EnumerationValue"
               && !attr(value, "Literal").empty())
-            rendered = "ViewKind." + identifier(attr(value, "Literal"));
+            rendered = identifier(found->type) + "."
+                       + identifier(attr(value, "Literal"));
           const auto defaultValue = child(attributeType, "Default");
           if (!defaultValue || !underlying
               || typedValue(defaultValue, true, "", underlying) != rendered)
@@ -992,7 +1177,7 @@ struct Reader {
   std::string defaultValue(pugi::xml_node node, std::string_view key) {
     const auto value = child(node, key);
     if (!value) return "";
-    if (kind(value).empty()) return cppDefault(value.text().get());
+    if (kind(value).empty()) return cppDefault(content(value));
     return " = "
            + typedValue(value, true, "", referencedType(child(node, "Type")));
   }
@@ -1310,15 +1495,7 @@ ImportResult renderImportedDocument(const std::filesystem::path& input,
   Reader reader(input, options);
   // Every name is indexed first, as a link can point forward.
   indexNames(root, {}, reader.names);
-  const auto indexTypes = [&](const auto& self, pugi::xml_node node) -> void {
-    if (local(node.name()) == "Type" && !kind(node).empty()) {
-      auto at = reader.names.find(attr(node, "Id"));
-      if (at != reader.names.end())
-        reader.declarationTypes.emplace(at->second, node);
-    }
-    for (auto c : node.children()) self(self, c);
-  };
-  indexTypes(indexTypes, root);
+  reader.targets = targetsOf(root);
 
   ImportResult result;
   std::unique_ptr<cursiv::Parser> parser;
@@ -1345,27 +1522,28 @@ ImportResult renderImportedDocument(const std::filesystem::path& input,
     result.kind = "catalogue";
     extension = ".xsmpcat";
     parser = generated::Xsmpcat::createParser();
-    body = comment(root) + reader.applied(root) + "catalogue " + name + "\n\n";
+    body = reader.comment(root) + reader.applied(root) + "catalogue " + name
+           + "\n\n";
     for (auto c : root.children())
       if (local(c.name()) == "Namespace") body += reader.catalogueNamespace(c);
   } else if (rootName == "Configuration") {
     result.kind = "configuration";
     extension = ".xsmpcfg";
     parser = generated::Xsmpcfg::createParser();
-    body = comment(root) + "configuration " + name + '\n'
+    body = reader.comment(root) + "configuration " + name + '\n'
            + reader.configBody(root, false);
   } else if (rootName == "LinkBase") {
     result.kind = "linkbase";
     extension = ".xsmplnk";
     parser = generated::Xsmplnk::createParser();
-    body = comment(root) + "link " + name + '\n';
+    body = reader.comment(root) + "link " + name + '\n';
     for (auto c : root.children())
       if (local(c.name()) == "Component") body += reader.componentLinks(c);
   } else if (rootName == "Assembly") {
     result.kind = "assembly";
     extension = ".xsmpasb";
     parser = generated::Xsmpasb::createParser();
-    body = comment(root) + withParameters("assembly") + '\n';
+    body = reader.comment(root) + withParameters("assembly") + '\n';
     for (auto c : root.children())
       if (local(c.name()) == "ComponentConfiguration")
         body += reader.assemblyConfig(c);
@@ -1377,7 +1555,7 @@ ImportResult renderImportedDocument(const std::filesystem::path& input,
     result.kind = "schedule";
     extension = ".xsmpsed";
     parser = generated::Xsmpsed::createParser();
-    body = comment(root) + withParameters("schedule");
+    body = reader.comment(root) + withParameters("schedule");
     for (const auto* key : {"EpochTime", "MissionStart"})
       if (auto value = field(root, key); !value.empty())
         body += std::string(key) == "EpochTime" ? " epoch " + quote(value)
@@ -1390,7 +1568,7 @@ ImportResult renderImportedDocument(const std::filesystem::path& input,
           if (local(a.name()) == "Activity")
             activities +=
                 docComment(text(a, "Description")) + reader.scheduleActivity(a);
-        body += comment(c)
+        body += reader.comment(c)
                 + block("task " + identifier(attr(c, "Name", "__task__")),
                         activities);
       } else if (local(c.name()) == "Event")

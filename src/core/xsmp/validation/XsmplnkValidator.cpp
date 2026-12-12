@@ -47,7 +47,7 @@ void XsmplnkValidator::checkEventLink(
 
 void XsmplnkValidator::checkFieldLink(
     const FieldLink& node, cursiv::ValidationAcceptor& accept) const {
-  checkFieldConnection(node, node.ownerPath, node.clientPath, accept);
+  checkFieldConnection(node.ownerPath, node.clientPath, accept);
 }
 
 }  // namespace xsmp

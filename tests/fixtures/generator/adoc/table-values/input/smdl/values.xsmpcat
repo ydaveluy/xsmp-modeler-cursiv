@@ -1,0 +1,28 @@
+catalogue TableValues
+namespace demo {
+    /** @uuid 10000000-0000-4000-8000-000000000001 */
+    public string Text[16]
+    /** @uuid 10000000-0000-4000-8000-000000000002
+     * @unit tick|frame
+     */
+    public integer Counter extends Smp.Int32
+    /** @uuid 10000000-0000-4000-8000-000000000003
+     * @unit ratio|second
+     */
+    public float Ratio extends Smp.Float64
+    /** @uuid 10000000-0000-4000-8000-000000000004 */
+    public model Holder {
+        /** constant|description */
+        public constant Smp.String8 separator = "c|d"
+        /** field|description */
+        public field Text label = "a|b"
+        public field Counter ticks = 3
+        public field Ratio ratio = 1.5
+        /** property|description
+         * @category ui|debug
+         */
+        public property Smp.Int32 state
+        /** @param label parameter|description */
+        public def void setLabel(in Smp.String8 label = "p|q")
+    }
+}

@@ -67,6 +67,9 @@ class ProjectManager final : public cursiv::DefaultSharedCoreService,
   [[nodiscard]] const Project* getProject(
       const cursiv::Document& document) const;
 
+  // Resolves ownership before a source document is loaded.
+  [[nodiscard]] const Project* getProject(std::string_view uri) const;
+
   /// The transitive `dependency` closure of `project`, INCLUDING `project`
   /// itself.
   [[nodiscard]] std::unordered_set<const Project*> getDependencies(
@@ -83,7 +86,6 @@ class ProjectManager final : public cursiv::DefaultSharedCoreService,
   getVisibleDocumentIds(const cursiv::Document& document) const;
 
  private:
-  const Project* doGetProject(const cursiv::Document& document) const;
   void collectDependencies(const Project& project,
                            std::unordered_set<const Project*>& out) const;
 

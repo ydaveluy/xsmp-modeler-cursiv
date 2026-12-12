@@ -1107,9 +1107,10 @@ std::map<std::string_view, std::function<void(FullGen*, ::Smp::IRequest*)>> Full
     // Handler for Operation withStr8
     {"withStr8",
     [](FullGen* component, ::Smp::IRequest *request) {
-        auto p_s = request->GetParameterValue(request->GetParameterIndex("s"));
+        const auto storage_s = request->GetParameterValue(request->GetParameterIndex("s"));
+        auto p_s = static_cast<::Smp::String8>(storage_s);
 
-        component->withStr8(static_cast<::Smp::String8>(p_s));
+        component->withStr8(p_s);
     }},
 
     // Handler for Operation withName

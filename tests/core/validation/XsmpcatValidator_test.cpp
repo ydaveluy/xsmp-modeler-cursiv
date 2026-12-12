@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <fstream>
+#include <initializer_list>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -11,6 +14,7 @@
 #include <xsmp/Traversal.hpp>
 #include <xsmp/solver/Solver.hpp>
 #include <xsmp/utils/XsmpUtils.hpp>
+#include <xsmp/validation/IssueCodes.hpp>
 
 #include "support/DiagnosticTestSupport.hpp"
 #include "support/EscapeCases.hpp"
@@ -142,6 +146,7 @@ TEST(XsmpcatValidator, ArraySizeShallBePositive) {
   auto ws = workspaceWithBuiltins();
   auto result = validate(ws, R"(catalogue c
 namespace n {
+  array Negative = Smp.Int32[-1]
   array Empty = Smp.Int32[0]
   array Good = Smp.Int32[1]
   array Text = Smp.Int32["a"]
@@ -158,19 +163,17 @@ namespace n {
       result, {.messageMatches = cursiv::test::contains("Missing Array size")});
 }
 
-TEST(XsmpcatValidator, AttributeTypeShallHaveADefaultValue) {
-  auto ws = workspaceWithBuiltins();
-  cursiv::test::expectError(
-      validate(ws,
-               "catalogue c\nnamespace n { attribute "
-               "Smp.Bool A }\n"),
-      cursiv::test::contains("An AttributeType shall have a default value."));
-  auto ws2 = workspaceWithBuiltins();
-  cursiv::test::expectNoIssues(
-      validate(ws2,
-               "catalogue c\nnamespace n { attribute "
-               "Smp.Bool A = true }\n"),
-      {.messageMatches = cursiv::test::contains("default value")});
+// Only SMP export needs the default of an attribute type.
+TEST(XsmpcatValidator, AnAttributeTypeMayHaveNoDefaultValue) {
+  for (const auto* declaration :
+       {"attribute Smp.Bool A", "attribute Smp.Bool A = true"}) {
+    SCOPED_TRACE(declaration);
+    auto ws = workspaceWithBuiltins();
+    cursiv::test::expectNoIssues(
+        validate(ws, "catalogue c\nnamespace n { " + std::string(declaration)
+                         + " }\n"),
+        {.messageMatches = cursiv::test::contains("default value")});
+  }
 }
 
 // A class holds what its base holds, so its fields cannot lead back to it
@@ -474,6 +477,19 @@ TEST(XsmpcatValidator, EveryEscapeHoldsItsValue) {
     const auto value = xsmp::getValue(constants[i]->value);
     ASSERT_TRUE(value.has_value()) << cases[i].source;
     EXPECT_EQ(value->text, cases[i].value) << cases[i].source;
+  }
+}
+
+// A Char8 out of one byte is one error, whatever its form.
+TEST(XsmpcatValidator, AChar8OutOfOneByteIsOneError) {
+  for (const auto* value :
+       {"256", "-1", "65535", R"('Ā')", R"('\U0001F600')", "'ab'"}) {
+    auto ws = workspaceWithBuiltins();
+    const auto result = validate(ws, std::string(R"(catalogue c namespace n {
+          /** @uuid 11111111-1111-1111-1111-111111111111 */
+          public interface I { constant Smp.Char8 k = )")
+                                         + value + "\n} }\n");
+    EXPECT_EQ(errorsOf(result).size(), 1u) << value;
   }
 }
 
@@ -2962,27 +2978,153 @@ TEST(XsmpcatValidator,
   EXPECT_TRUE(found);
 }
 
-TEST(XsmpcatValidator, ParameterQualifiersDistinguishOperationOverloads) {
-  auto ws = xsmp::xsmpcatWorkspace();
-  xsmp::loadXsmpcatBuiltins(ws.shared<xsmp::XsmpSharedServices>());
-  auto result = validate(ws, R"(catalogue Signatures namespace n {
- public class Distinct {
-  def void op(in Smp.Int32 value)
-  def void op(@ByPointer in Smp.Int32 value)
-  def void op(@ByReference in Smp.Int32 value)
-  def void op(@Const in Smp.Int32 value)
- }
- public class Duplicate {
-  def void repeated(@ByPointer in Smp.Int32 first)
-  def void repeated(@ByPointer in Smp.Int32 second)
- }
-})");
+// Two operations of a class collide when C++ would see one method.
+TEST(XsmpcatValidator, OperationsCollideAsCppMethods) {
+  for (const auto& [members, count] :
+       std::initializer_list<std::pair<std::string_view, std::ptrdiff_t>>{
+           {"def void f(in Int32 value) def void f(@Const in Int32 value)", 1},
+           {"def void f() @Const def void f()", 0},
+           {"def void f(in Int32 value) @Const def void f(@Const in Int32 "
+            "value)",
+            0},
+           {"def void f(@ByPointer in Int32 value) def void f(@Const "
+            "@ByPointer in Int32 value)",
+            0},
+           {"def void f(@ByReference in Int32 value) def void f(@Const "
+            "@ByReference in Int32 value)",
+            0},
+           {"def void f() @Const(false) def void f()", 1},
+           {"@Static def void f() @Const def void f()", 1},
+           {"@Const def void f() @Static def void f()", 1},
+           {"@Static def void f() @Const @Static def void f()", 1},
+           {"@Static def void f(in Int32 value) @Const def void f(in Float64 "
+            "value)",
+            0},
+           {"def void f(in Int32 value) def void f(@ByPointer in Int32 value) "
+            "def void f(@ByReference in Int32 value)",
+            0},
+           {"def void f(@ByPointer in Int32 first) def void f(@ByPointer in "
+            "Int32 second)",
+            1}}) {
+    SCOPED_TRACE(members);
+    auto ws = xsmp::xsmpcatWorkspace();
+    xsmp::loadXsmpcatBuiltins(ws.shared<xsmp::XsmpSharedServices>());
+    const auto result =
+        validate(ws,
+                 "catalogue Signatures namespace n { /** @uuid "
+                 "37000000-0000-4000-8000-000000000001 */ public class Probe { "
+                     + std::string(members) + " } }");
+    EXPECT_EQ(
+        std::ranges::count_if(result.document->diagnostics,
+                              [](const auto& d) {
+                                return d.message.starts_with("Duplicated name");
+                              }),
+        count);
+  }
+}
+
+// A static property has no object to keep const, so its getter cannot be.
+TEST(XsmpcatValidator, StaticPropertyGettersAreNotConst) {
+  const auto errors = [](std::string_view properties) {
+    auto ws = xsmp::xsmpcatWorkspace();
+    xsmp::loadXsmpcatBuiltins(ws.shared<xsmp::XsmpSharedServices>());
+    const auto text =
+        "catalogue Properties namespace properties { /** @uuid "
+        "81000000-0000-4000-8000-000000000201 */ public model Probe { "
+        + std::string(properties) + " } }";
+    const auto result = validate(ws, text);
+    std::vector<std::string> found;
+    for (const auto& diagnostic : result.document->diagnostics)
+      if (diagnostic.severity == cursiv::DiagnosticSeverity::Error)
+        found.push_back(
+            diagnostic.message + " @ "
+            + text.substr(diagnostic.range.begin,
+                          diagnostic.range.end - diagnostic.range.begin));
+    return found;
+  };
+  for (const auto* access : {"", "readOnly", "readWrite"}) {
+    SCOPED_TRACE(access);
+    EXPECT_EQ(errors("@Static @ConstGetter " + std::string(access)
+                     + " property Int32 value"),
+              std::vector<std::string>{
+                  "A static Property getter shall not be const. @ "
+                  "@ConstGetter"});
+  }
   EXPECT_EQ(
-      std::ranges::count_if(result.document->diagnostics,
-                            [](const auto& d) {
-                              return d.message.starts_with("Duplicated name");
-                            }),
-      1);
+      errors("@ConstGetter property Int32 instance "
+             "@Static(false) @ConstGetter property Int32 explicitInstance "
+             "@Static @ConstGetter(false) property Int32 shared "
+             "@Static @ConstGetter writeOnly property Int32 "
+             "writeOnlyValue"),
+      std::vector<std::string>{});
+}
+
+// The getter of an attached field returns it by value or by a reference that
+// keeps its const.
+TEST(XsmpcatValidator, AttachedPropertiesKeepTheModeOfTheirField) {
+  const auto errors = [](std::string_view declarations,
+                         std::string_view kind = "model") {
+    auto ws = xsmp::xsmpcatWorkspace();
+    xsmp::loadXsmpcatBuiltins(ws.shared<xsmp::XsmpSharedServices>());
+    const auto text =
+        "catalogue Properties namespace properties { /** @uuid "
+        "81000000-0000-4000-8000-000000000101 */ public "
+        + std::string(kind) + " Probe { " + std::string(declarations) + " } }";
+    const auto result = validate(ws, text);
+    std::vector<std::string> found;
+    for (const auto& diagnostic : result.document->diagnostics)
+      if (diagnostic.severity == cursiv::DiagnosticSeverity::Error)
+        found.push_back(
+            diagnostic.message + " @ "
+            + text.substr(diagnostic.range.begin,
+                          diagnostic.range.end - diagnostic.range.begin));
+    return found;
+  };
+  for (const auto* access : {"", "readOnly", "readWrite", "writeOnly"}) {
+    SCOPED_TRACE(access);
+    EXPECT_EQ(errors("field Int32 storage @ByPointer " + std::string(access)
+                     + " property Int32 value -> storage"),
+              std::vector<std::string>{
+                  "ByPointer is not supported for a Property with an "
+                  "attached field. @ storage"});
+  }
+  const std::string constGetter =
+      "A const Property getter cannot return a non-const reference to a "
+      "non-mutable, non-static attached field. @ storage";
+  for (const auto* access : {"", "readOnly", "readWrite"}) {
+    SCOPED_TRACE(access);
+    EXPECT_EQ(
+        errors("field Int32 storage @ByReference @ConstGetter "
+               + std::string(access) + " property Int32 value -> storage"),
+        std::vector{constGetter});
+  }
+  for (const auto* kind : {"model", "class"}) {
+    SCOPED_TRACE(kind);
+    EXPECT_EQ(
+        errors("field Int32 storage @Mutable field Int32 mutableStorage "
+               "@Static field Int32 staticStorage "
+               "@ByPointer property Int32 unattached "
+               "@ByPointer(false) property Int32 value -> storage "
+               "@ByReference property Int32 reference -> storage "
+               "@ConstGetter @ByReference @Const readOnly property Int32 "
+               "constReference -> storage "
+               "@ConstGetter @ByReference property Int32 mutableReference -> "
+               "mutableStorage "
+               "@ConstGetter @ByReference property Int32 staticReference -> "
+               "staticStorage "
+               "@ConstGetter @ByReference writeOnly property Int32 "
+               "writeOnlyReference -> storage "
+               "@ConstGetter(false) @ByReference property Int32 "
+               "nonConstGetter -> storage "
+               "@ConstGetter @ByReference(false) property Int32 byValue -> "
+               "storage",
+               kind),
+        std::vector<std::string>{});
+  }
+  EXPECT_EQ(errors("@Mutable(false) @Static(false) field Int32 storage "
+                   "@Const(false) @ConstGetter @ByReference property Int32 "
+                   "value -> storage"),
+            std::vector{constGetter});
 }
 
 TEST(XsmpcatValidator, CatalogueDateMetadataIsAnXsdDateTime) {
@@ -3189,4 +3331,256 @@ TEST(XsmpcatValidator, FieldSummariesFollowAnEdit) {
   edit("Wrapper", 3);
   EXPECT_EQ(relatedOf(*document, "Recursive Field Type.").size(), 2u);
   EXPECT_TRUE(relatedOf(*document, kString8).empty());
+}
+
+namespace {
+
+// The errors of a catalogue whose interface declares `constants`.
+std::vector<cursiv::Diagnostic> constantErrors(xsmp::TestWorkspace& ws,
+                                               std::string_view constants,
+                                               std::string* text = nullptr) {
+  std::string source =
+      "catalogue Cycles namespace cycles {\n"
+      "  /** @uuid c8e231d5-ced7-46bc-a421-f7e64a667def */\n"
+      "  public interface Values {\n"
+      + std::string(constants) + "\n  }\n}\n";
+  auto result = validate(ws, source);
+  std::vector<cursiv::Diagnostic> errors;
+  for (const auto& diagnostic : result.document->diagnostics)
+    if (diagnostic.severity == cursiv::DiagnosticSeverity::Error)
+      errors.push_back(diagnostic);
+  if (text) *text = std::move(source);
+  return errors;
+}
+
+}  // namespace
+
+// Each initializer of a cycle has one error, on the whole initializer.
+TEST(XsmpcatValidator, ConstantCyclesAreReportedOncePerInitializer) {
+  for (const auto& [constants, initializers] : std::initializer_list<
+           std::pair<std::string_view, std::vector<std::string_view>>>{
+           {"constant Int32 A = A", {"A"}},
+           {"constant Int32 A = B constant Int32 B = A", {"B", "A"}},
+           {"constant Int32 A = B constant Int32 B = C constant Int32 C = A",
+            {"B", "C", "A"}},
+           {"constant Int32 A = A constant Int32 B = A + A", {"A", "A + A"}},
+       }) {
+    auto ws = workspaceWithBuiltins();
+    std::string text;
+    const auto errors = constantErrors(ws, constants, &text);
+    ASSERT_EQ(errors.size(), initializers.size()) << constants;
+    for (std::size_t i = 0; i < errors.size(); ++i) {
+      EXPECT_TRUE(errors[i].message.starts_with(
+          "Cyclic constant initializer involving 'cycles.Values."))
+          << errors[i].message;
+      EXPECT_EQ(text.substr(errors[i].range.begin,
+                            errors[i].range.end - errors[i].range.begin),
+                initializers[i])
+          << constants;
+    }
+  }
+}
+
+// A Constant without a value is no cycle, and an operand that `&&` or `||`
+// does not read may name its own Constant.
+TEST(XsmpcatValidator, ConstantsWithoutValueOrUnreadOperandsMakeNoCycle) {
+  auto ws = workspaceWithBuiltins();
+  const auto invalid = constantErrors(
+      ws, "constant Int8 Invalid = 256 constant Int32 Use = Invalid + Invalid");
+  ASSERT_EQ(invalid.size(), 1u);
+  EXPECT_EQ(invalid.front().message,
+            "256 is out of range for Smp.Int8 (-128 to 127).");
+
+  auto other = workspaceWithBuiltins();
+  EXPECT_TRUE(constantErrors(other,
+                             "constant Bool OrSelf = true || OrSelf "
+                             "constant Bool AndSelf = false && AndSelf "
+                             "constant Bool Combined = OrSelf && !AndSelf")
+                  .empty());
+}
+
+// Each bound of a multiplicity is an Int64 expression, checked on its own.
+TEST(XsmpcatValidator, MultiplicityBoundsAreInt64Expressions) {
+  const auto errors = [](std::string_view member) {
+    auto ws = workspaceWithBuiltins();
+    return errorsOf(validate(ws, R"(catalogue Bounds namespace bounds {
+        /** @uuid f768a54b-f13d-4f2c-b1cd-eaa810a18101 */
+        public model Child {}
+        /** @uuid f768a54b-f13d-4f2c-b1cd-eaa810a18102 */
+        public interface ChildInterface {}
+        /** @uuid f768a54b-f13d-4f2c-b1cd-eaa810a18103 */
+        public model Parent { )" + std::string(member)
+                                     + R"( }
+    })"));
+  };
+  using Messages = std::vector<std::string>;
+  for (const std::string declaration :
+       {"container Child", "reference ChildInterface"}) {
+    for (const auto& [bound, message] :
+         std::initializer_list<std::pair<std::string_view, std::string>>{
+             {"\"bad\"", "String8 cannot be converted to Int64."},
+             {"1.5", "Float64 cannot be converted to Int64."},
+             {"1 / 0", "Division by zero."},
+             {"9223372036854775808U",
+              "9223372036854775808 is out of range for Int64 "
+              "(-9223372036854775808 to 9223372036854775807)."}}) {
+      const auto b = std::string(bound);
+      EXPECT_EQ(errors(declaration + "[" + b + "] children"), Messages{message})
+          << declaration << ' ' << bound;
+      EXPECT_EQ(errors(declaration + "[0 ... " + b + "] children"),
+                Messages{message})
+          << declaration << ' ' << bound;
+    }
+    EXPECT_EQ(errors(declaration + "[\"bad\" ... 1 / 0] children"),
+              (Messages{"String8 cannot be converted to Int64.",
+                        "Division by zero."}))
+        << declaration;
+    for (const auto* suffix :
+         {"", "?", "*", "+", "[]", "[*]", "[+]", "[0]", "[1 + 1]", "[1 ... 4]",
+          "[1 ... *]", "[0 ... -1]"})
+      EXPECT_EQ(errors(declaration + suffix + " children"), Messages{})
+          << declaration << ' ' << suffix;
+    for (const auto* suffix : {"[-1]", "[2 ... 1]", "[0 ... -2]"})
+      EXPECT_EQ(errors(declaration + suffix + " children").size(), 1u)
+          << declaration << ' ' << suffix;
+  }
+}
+
+// A designated initializer without a value is an error on its designator.
+TEST(XsmpcatValidator, DesignatedInitializersNeedAValue) {
+  auto ws = workspaceWithBuiltins();
+  const auto result =
+      validate(ws, R"(catalogue DesignatedValues namespace designated {
+    /** @uuid 85000000-0000-4000-8000-000000000001 */
+    public array Values = Int32[2]
+    /** @uuid 85000000-0000-4000-8000-000000000002 */
+    public struct Pair { field Int32 x field Int32 y }
+    /** @uuid 85000000-0000-4000-8000-000000000003 */
+    public struct Nested { field Pair pair field Values values }
+    /** @uuid 85000000-0000-4000-8000-000000000004 */
+    public struct Cases {
+        field Pair missingScalar = { .x, .y = 2 }
+        field Nested missingArray = { .pair = {}, .values }
+        field Nested missingNested = { .pair = { .x, .y = 2 }, .values = {} }
+        field Pair valid = { .x = 0, .y = 2 }
+        field Pair partial = { .x = 0 }
+        field Pair empty = {}
+        field Nested validNested = { .pair = { .x = 0, .y = 2 }, .values = { 0, 1 } }
+    }
+})");
+  const auto text = result.document->textDocument().getText();
+  std::vector<std::string_view> designators;
+  auto partial = 0;
+  for (const auto& diagnostic : result.document->diagnostics) {
+    if (diagnostic.message.starts_with("Partial initialization")) ++partial;
+    if (diagnostic.severity != cursiv::DiagnosticSeverity::Error) continue;
+    EXPECT_EQ(diagnostic.message, "A designated initializer requires a value.");
+    EXPECT_EQ(cursiv::dataCode(diagnostic), xsmp::MissingValue);
+    designators.push_back(text.substr(
+        diagnostic.range.begin, diagnostic.range.end - diagnostic.range.begin));
+  }
+  EXPECT_EQ(designators,
+            (std::vector<std::string_view>{".x", ".values", ".x"}));
+  EXPECT_EQ(partial, 1);
+}
+
+// A zero-length array takes no element, and its initializer is still checked.
+TEST(XsmpcatValidator, ZeroLengthArraysTakeNoElement) {
+  for (const auto& [member, error] :
+       std::initializer_list<std::pair<std::string_view, std::string_view>>{
+           {"field Empty value = {}", ""},
+           {"field Empty value", ""},
+           {"field Empty value = {1}",
+            "The array type expect 0 element(s), got 1 element(s)."},
+           {"input field Empty value = {1, 2}",
+            "The array type expect 0 element(s), got 2 element(s)."},
+           {"output field Empty value = {1}",
+            "The array type expect 0 element(s), got 1 element(s)."},
+           {"field Nested value = {{}}", ""},
+           {"field Nested value = {{1}}",
+            "The array type expect 0 element(s), got 1 element(s)."},
+           {"field One value = {1}", ""},
+           {"field One value = {1, 2}",
+            "The array type expect 1 element(s), got 2 element(s)."}}) {
+    auto ws = workspaceWithBuiltins();
+    const auto errors =
+        errorsOf(validate(ws, R"(catalogue EmptyArrays namespace arrays {
+    /** @uuid b17b5a87-6099-47d2-b055-7a6acda66301 */
+    public array Empty = Int32[0]
+    /** @uuid b17b5a87-6099-47d2-b055-7a6acda66302 */
+    public array Nested = Empty[1]
+    /** @uuid b17b5a87-6099-47d2-b055-7a6acda66303 */
+    public array One = Int32[1]
+    /** @uuid b17b5a87-6099-47d2-b055-7a6acda66304 */
+    public model Probe { )" + std::string(member)
+                                  + R"( }
+})"));
+    EXPECT_EQ(errors, error.empty()
+                          ? std::vector<std::string>{}
+                          : std::vector<std::string>{std::string(error)})
+        << member;
+  }
+}
+
+// A type holds the values of its base and of its fields, but not of a static
+// field: a cycle through them is an error.
+TEST(XsmpcatValidator, ValueContainmentFollowsBasesAndSkipsStaticFields) {
+  const auto catalogue = [](std::string_view declarations) {
+    static const std::regex declaration(R"(public (?:class|array|struct) \w+)");
+    std::string text;
+    auto id = 0;
+    auto last = declarations.begin();
+    using Matches = std::regex_iterator<std::string_view::const_iterator>;
+    for (Matches it(declarations.begin(), declarations.end(), declaration);
+         it != Matches(); ++it) {
+      text.append(last, (*it)[0].first);
+      const auto number = std::to_string(++id);
+      text += "/** @uuid 35000000-0000-4000-8000-"
+              + std::string(12 - number.size(), '0') + number + " */ "
+              + std::string((*it)[0]);
+      last = (*it)[0].second;
+    }
+    text.append(last, declarations.end());
+    return "catalogue Containment namespace graph { " + text + " }";
+  };
+  for (const auto& [declarations, count] :
+       std::initializer_list<std::pair<std::string_view, std::size_t>>{
+           {"public class Base { public field Derived child } public class "
+            "Derived extends Base {}",
+            1},
+           {"public class Base { public field Leaf child } public class Middle "
+            "extends Base {} public class Leaf extends Middle {}",
+            1},
+           {"public class Base { public field Items children } public class "
+            "Derived extends Base {} public array Items = Derived[1]",
+            2},
+           {"public class A { public field B child } public class B { public "
+            "field A child }",
+            2},
+           {"public class Value { @Static public field Value singleton }", 0},
+           {"public class A { @Static public field B child } public class B { "
+            "@Static public field A child }",
+            0},
+           {"public class A { public field B child } public class B { @Static "
+            "public field A singleton }",
+            0},
+           {"public class Base { @Static public field Derived singleton } "
+            "public class Derived extends Base {}",
+            0},
+           {"public array Items = Value[1] public class Value { @Static public "
+            "field Items singleton }",
+            0},
+           {"public class Value { @Static(false) public field Value child }",
+            1},
+           {"public class Base { public field Int32 value } public class "
+            "Derived extends Base { public field Base child }",
+            0}}) {
+    auto ws = workspaceWithBuiltins();
+    const auto errors = errorsOf(validate(ws, catalogue(declarations)));
+    EXPECT_EQ(errors.size(), count) << declarations;
+    for (const auto& error : errors)
+      EXPECT_TRUE(error == "Recursive Field Type."
+                  || error == "Recursive Array Type.")
+          << declarations << ": " << error;
+  }
 }

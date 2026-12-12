@@ -36,11 +36,11 @@
         <Type xlink:title="Int32" xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Int32" />
         <AttachedField xlink:title="countState" xlink:href="#demo.Root.countState" />
       </Property>
-      <Operation Id="demo.Root.apply-Int32-Float64" Name="apply" Visibility="public">
-        <Parameter Id="demo.Root.apply-Int32-Float64.nextCount" Name="nextCount" Direction="in">
+      <Operation Id="demo.Root.apply-Smp.Int32-Smp.Float64" Name="apply" Visibility="public">
+        <Parameter Id="demo.Root.apply-Smp.Int32-Smp.Float64.nextCount" Name="nextCount" Direction="in">
           <Type xlink:title="Int32" xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Int32" />
         </Parameter>
-        <Parameter Id="demo.Root.apply-Int32-Float64.nextRatio" Name="nextRatio" Direction="in">
+        <Parameter Id="demo.Root.apply-Smp.Int32-Smp.Float64.nextRatio" Name="nextRatio" Direction="in">
           <Type xlink:title="Float64" xlink:href="http://www.ecss.nl/smp/2019/Smdl#Smp.Float64" />
         </Parameter>
       </Operation>
