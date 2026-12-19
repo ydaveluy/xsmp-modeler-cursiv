@@ -36,11 +36,12 @@ struct SmpWorld {
   std::shared_ptr<cursiv::Document> parse(std::string extension,
                                           std::string text) {
     auto doc = shared.documentFactory->fromString(
-        std::move(text), "file:///workspace/roundtrip" + extension);
+        std::move(text), "file:///workspace/roundtrip" + extension,
+        cursiv::kNoCancel);
     shared.documents->addDocument(doc);
     auto* one = doc.get();
     shared.documentBuilder->build(std::span<cursiv::Document* const>(&one, 1),
-                                  {.validation = false});
+                                  cursiv::kNoCancel, {.validation = false});
     return doc;
   }
 };
@@ -55,7 +56,7 @@ struct SmpProject {
     registerLanguages(shared);
     auto project = shared.documentFactory->fromString(
         "project 'Smp' using '" + std::string(standard) + "' source 'src'\n",
-        "file:///smp-project/xsmp.project");
+        "file:///smp-project/xsmp.project", cursiv::kNoCancel);
     shared.documents->addDocument(project);
     documents.push_back(std::move(project));
   }
@@ -64,7 +65,8 @@ struct SmpProject {
   std::shared_ptr<cursiv::Document> add(std::string_view name,
                                         std::string text) {
     auto document = shared.documentFactory->fromString(
-        std::move(text), "file:///smp-project/src/" + std::string(name));
+        std::move(text), "file:///smp-project/src/" + std::string(name),
+        cursiv::kNoCancel);
     shared.documents->addDocument(document);
     documents.push_back(document);
     return document;
@@ -73,7 +75,8 @@ struct SmpProject {
   void build(bool validation = false) {
     std::vector<cursiv::Document*> all;
     for (const auto& document : documents) all.push_back(document.get());
-    shared.documentBuilder->build(all, {.validation = validation});
+    shared.documentBuilder->build(all, cursiv::kNoCancel,
+                                  {.validation = validation});
   }
 };
 

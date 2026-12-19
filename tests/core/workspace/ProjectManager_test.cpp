@@ -48,7 +48,7 @@ struct Fixture {
 
   Doc add(std::string uri, std::string text) {
     return ws.shared<xsmp::XsmpSharedServices>().documents->createDocument(
-        std::move(uri), std::move(text));
+        std::move(uri), std::move(text), cursiv::kNoCancel);
   }
 
   void build(const std::vector<Doc>& docs, bool validate = false) {
@@ -301,7 +301,7 @@ TEST(ProjectManager, DeletingAProjectRelinksItsCatalogues) {
 
   const std::string_view gone = "file:///b/xsmp.project";
   fx.ws.shared<xsmp::XsmpSharedServices>().documentBuilder->update(
-      {}, std::span(&gone, 1));
+      {}, std::span(&gone, 1), cursiv::kNoCancel);
   EXPECT_FALSE(firstField(user)->type);
 }
 
@@ -395,7 +395,7 @@ TEST(ProjectManager,
     for (const auto& diagnostic : catalogue->diagnostics)
       if (diagnostic.message
           == "Catalogues shall not have circular dependencies.")
-        EXPECT_EQ(diagnostic.relatedInformation.size(), 1u);
+        EXPECT_EQ(diagnostic.details.read().relatedInformation.size(), 1u);
 }
 
 // A 3-catalogue cycle (A -> B -> C -> A) is detected too.
@@ -427,7 +427,7 @@ TEST(ProjectManager, ThreeCatalogueCycleIsDetected) {
     for (const auto& diagnostic : catalogue->diagnostics)
       if (diagnostic.message
           == "Catalogues shall not have circular dependencies.")
-        EXPECT_EQ(diagnostic.relatedInformation.size(), 2u);
+        EXPECT_EQ(diagnostic.details.read().relatedInformation.size(), 2u);
 }
 
 // A references B but B never references A back: a plain dependency, not a
@@ -994,10 +994,9 @@ TEST(ProjectManager, AnEditReachesWhatReadsItsValuesAtAnyDepth) {
   auto c = fx.add(
       "file:///w/app/src/c.xsmpcat",
       catalogueOf("C", 3, "struct Consumer { field types.Value value = 8 }"));
-  auto unrelated =
-      fx.add("file:///w/app/src/unrelated.xsmpcat",
-             catalogueOf("Unrelated", 4,
-                         "struct Unrelated { field Int32 value }"));
+  auto unrelated = fx.add(
+      "file:///w/app/src/unrelated.xsmpcat",
+      catalogueOf("Unrelated", 4, "struct Unrelated { field Int32 value }"));
   fx.build({app, a, b, c, unrelated}, /*validate=*/true);
   ASSERT_FALSE(hasAnyError(c));
   // The built-ins were loaded with no validation, which this first update ends.
@@ -1092,14 +1091,16 @@ TEST(ProjectManager, DuplicatedUuidsReachOtherProjectsAndTheirLocationsFollow) {
   EXPECT_NE(findDiagnostic(a, message), nullptr);
   const auto* duplicate = findDiagnostic(b, message);
   ASSERT_NE(duplicate, nullptr);
-  ASSERT_EQ(duplicate->relatedInformation.size(), 1U);
-  const auto begin = duplicate->relatedInformation[0].range.begin;
+  ASSERT_EQ(duplicate->details.read().relatedInformation.size(), 1U);
+  const auto begin =
+      duplicate->details.read().relatedInformation[0].range.begin;
 
   fx.edit(a, "\n\n" + sameUuid);
   duplicate = findDiagnostic(b, message);
   ASSERT_NE(duplicate, nullptr);
-  ASSERT_EQ(duplicate->relatedInformation.size(), 1U);
-  EXPECT_EQ(duplicate->relatedInformation[0].range.begin, begin + 2);
+  ASSERT_EQ(duplicate->details.read().relatedInformation.size(), 1U);
+  EXPECT_EQ(duplicate->details.read().relatedInformation[0].range.begin,
+            begin + 2);
 
   fx.edit(a, text);
   EXPECT_EQ(findDiagnostic(b, message), nullptr);
@@ -1110,13 +1111,16 @@ TEST(ProjectManager, AResumedUpdateFinishesWhatACancelledOneLeft) {
   struct Cancel : cursiv::BuildPhaseListener {
     std::stop_source source;
     cursiv::DocumentState at;
+
     explicit Cancel(cursiv::DocumentState state) : at(state) {}
+
     void onBuildPhase(cursiv::DocumentState reached,
                       std::span<cursiv::Document* const>,
                       const cursiv::CancellationToken&) override {
       if (reached == at) source.request_stop();
     }
   };
+
   for (const auto state : {cursiv::DocumentState::IndexedContent,
                            cursiv::DocumentState::ComputedScopes}) {
     SCOPED_TRACE(static_cast<int>(state));
@@ -1144,7 +1148,7 @@ TEST(ProjectManager, AResumedUpdateFinishesWhatACancelledOneLeft) {
         shared.documentBuilder->update(changed, {}, cancel.source.get_token()));
     shared.documentBuilder->removeBuildPhaseListener(cancel);
 
-    shared.documentBuilder->update({}, {});
+    shared.documentBuilder->update({}, {}, cursiv::kNoCancel);
     EXPECT_NE(findDiagnostic(a, "Duplicated Type name."), nullptr);
     EXPECT_NE(findDiagnostic(b, "Duplicated Type name."), nullptr);
     EXPECT_NE(findDiagnostic(c, "Duplicated UUID."), nullptr);
@@ -1232,9 +1236,9 @@ TEST(ProjectManager, ACatalogueThatComesAndGoesRefreshesTheOthers) {
   auto& manager = *fx.ws.shared().projectManager;
 
   constexpr std::string_view added = "file:///w/app/src/new.xsmpcat";
-  auto fresh = fx.add(std::string(added),
-                      catalogueOf("New", 3, "struct Shared {}"));
-  builder.update(std::span(&added, 1), {});
+  auto fresh =
+      fx.add(std::string(added), catalogueOf("New", 3, "struct Shared {}"));
+  builder.update(std::span(&added, 1), {}, cursiv::kNoCancel);
   EXPECT_NE(findDiagnostic(a, "Duplicated Type name."), nullptr);
   EXPECT_NE(findDiagnostic(fresh, "Duplicated Type name."), nullptr);
   EXPECT_TRUE(manager.getVisibleDocumentIds(*a)->contains(fresh->id));
@@ -1250,7 +1254,7 @@ TEST(ProjectManager, ACatalogueThatComesAndGoesRefreshesTheOthers) {
   fx.edit(fresh, catalogueOf("New", 3, "struct Shared {}"));
   EXPECT_NE(findDiagnostic(a, "Duplicated Type name."), nullptr);
   const auto freshId = fresh->id;
-  builder.update({}, std::span(&added, 1));
+  builder.update({}, std::span(&added, 1), cursiv::kNoCancel);
   EXPECT_FALSE(hasAnyError(a));
   EXPECT_FALSE(hasAnyError(b));
   EXPECT_FALSE(manager.getVisibleDocumentIds(*a)->contains(freshId));
@@ -1278,20 +1282,22 @@ TEST(ProjectManager, AMissingReferenceFollowsTheExports) {
 // The dependency of a project may be written before that project exists.
 TEST(ProjectManager, ADependencyOnAProjectAddedLaterResolves) {
   Edits fx;
-  auto foundation = fx.add("file:///w/foundation/xsmp.project",
-                           projectNamed("foundation", "dependency 'mission'\n"));
+  auto foundation =
+      fx.add("file:///w/foundation/xsmp.project",
+             projectNamed("foundation", "dependency 'mission'\n"));
   fx.build({foundation}, /*validate=*/true);
   auto& manager = *fx.ws.shared().projectManager;
-  ASSERT_EQ(manager.getDependencies(*manager.getProjectByName("foundation"))
-                .size(),
-            1U);
+  ASSERT_EQ(
+      manager.getDependencies(*manager.getProjectByName("foundation")).size(),
+      1U);
 
   constexpr std::string_view added = "file:///w/mission/xsmp.project";
   auto mission = fx.add(std::string(added), projectNamed("mission"));
-  fx.ws.shared().documentBuilder->update(std::span(&added, 1), {});
-  EXPECT_EQ(manager.getDependencies(*manager.getProjectByName("foundation"))
-                .size(),
-            2U);
+  fx.ws.shared().documentBuilder->update(std::span(&added, 1), {},
+                                         cursiv::kNoCancel);
+  EXPECT_EQ(
+      manager.getDependencies(*manager.getProjectByName("foundation")).size(),
+      2U);
 }
 
 // A built-in reads only built-ins, even when a catalogue takes its name.
@@ -1308,15 +1314,15 @@ TEST(ProjectManager, ACatalogueNamedLikeABuiltInLeavesTheBuiltInAlone) {
     before[document->uri] = document->diagnostics.size();
   std::string_view name;
   for (const auto& document : all)
-    if (const auto* catalogue =
-            cursiv::ast_cast<const xsmp::Catalogue>(document->parseResult.value))
+    if (const auto* catalogue = cursiv::ast_cast<const xsmp::Catalogue>(
+            document->parseResult.value))
       name = catalogue->name;
   ASSERT_FALSE(name.empty());
 
   constexpr std::string_view added = "file:///w/app/src/user.xsmpcat";
-  auto user = fx.add(std::string(added),
-                     catalogueOf(name, 1, "struct UserType {}"));
-  shared.documentBuilder->update(std::span(&added, 1), {});
+  auto user =
+      fx.add(std::string(added), catalogueOf(name, 1, "struct UserType {}"));
+  shared.documentBuilder->update(std::span(&added, 1), {}, cursiv::kNoCancel);
   EXPECT_NE(findDiagnostic(user, "Duplicated Document name."), nullptr);
   for (const auto& document : all)
     EXPECT_EQ(document->diagnostics.size(), before[document->uri])
@@ -1348,10 +1354,10 @@ TEST(ProjectManager, OwnershipFollowsSourcesAndProjects) {
   constexpr std::string_view added = "file:///w/added/xsmp.project";
   auto project = fx.add(std::string(added), projectNamed("added"));
   auto& builder = *fx.ws.shared().documentBuilder;
-  builder.update(std::span(&added, 1), {});
+  builder.update(std::span(&added, 1), {}, cursiv::kNoCancel);
   EXPECT_EQ(manager.getProject(*c), manager.getProjectByName("added"));
 
-  builder.update({}, std::span(&added, 1));
+  builder.update({}, std::span(&added, 1), cursiv::kNoCancel);
   EXPECT_EQ(manager.getProjectByName("added"), nullptr);
   EXPECT_EQ(manager.getProject(*c), nullptr);
 }

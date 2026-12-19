@@ -16,7 +16,7 @@ TEST(XsmpTextDocumentContentProvider,
     return provider.provideTextDocumentContent(params);
   };
   (void)shared.documents->createDocument("xsmp:/probe%40ECSS_SMP_2025.xsmpcat",
-                                         "catalogue Probe");
+                                         "catalogue Probe", cursiv::kNoCancel);
   for (const std::string_view spelled :
        {"xsmp:/probe%40ECSS_SMP_2025.xsmpcat",
         "xsmp:///probe@ECSS_SMP_2025.xsmpcat"}) {

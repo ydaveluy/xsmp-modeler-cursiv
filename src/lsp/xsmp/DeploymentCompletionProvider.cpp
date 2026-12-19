@@ -217,7 +217,8 @@ bool DeploymentCompletionProvider::writes(const Context& context,
                                           const cursiv::AstTypeTag* type,
                                           std::string_view property) {
   return std::ranges::any_of(context.features, [&](const auto& next) {
-    return next.type == type && next.property == property;
+    return next.property && next.property->owner == type
+           && next.property->name == property;
   });
 }
 
@@ -251,15 +252,13 @@ void DeploymentCompletionProvider::completionFor(
 
   const auto spelled =
       services.parser->getGrammar().terminalSpellings(next.feature);
-  const auto name =
-      !next.property.empty() && next.type
-      && services.astReflection->referenceIndexOf(next.type, next.property)
-             != cursiv::kNoReference;
+  const bool name = next.property && next.property->isReference();
 
   // A keyword the grammar lets a name spell here says nothing more of the name.
   if (name && !spelled.empty()) return;
   // At the start of a statement, the statement itself says what its names mean.
-  if (statement && next.type == &cursiv::kAstTypeTag<ConcretePathNamedSegment>)
+  if (statement && next.property
+      && next.property->owner == &cursiv::kAstTypeTag<ConcretePathNamedSegment>)
     return;
 
   DefaultCompletionProvider::completionFor(context, next, accept);
@@ -353,15 +352,15 @@ DeploymentCompletionProvider::createReferenceCompletionItem(
   const auto name = item.label;
   // What the statement around the reference makes of each kind of member.
   const auto* site = reference.container->parent;
-  if (reference.property == "implementation") {
+  if (reference.propertyName() == "implementation") {
     item.insertText = name;
     item.detail = "Component implementation type.";
-  } else if (reference.property == "assembly"
+  } else if (reference.propertyName() == "assembly"
              && cursiv::ast_cast<AssemblyInstance>(reference.container)) {
     item.insertText = name;
     item.detail = "Assembly type.";
   } else if (const auto* task = cursiv::ast_cast<Task>(node);
-             task && reference.property == "task"
+             task && reference.propertyName() == "task"
              && cursiv::ast_cast<ExecuteTask>(reference.container)) {
     write(name + executeText(*task).substr(task->name.size()),
           "Schedule task " + name + ".");
@@ -566,11 +565,10 @@ std::vector<std::string> DeploymentCompletionProvider::names(
   const auto* parent = context.node();
   node->parent =
       const_cast<Node*>(parent ? parent : context.document.parseResult.value);
-  cursiv::ReferenceInfo reference{.container = node.get(),
-                                  .document = &context.document,
-                                  .property = property};
-  reference.reference =
-      services.astReflection->referenceIndexOf(type, property);
+  const cursiv::ReferenceInfo reference{
+      .container = node.get(),
+      .document = &context.document,
+      .property = services.astReflection->referenceProperty(type, property)};
   (void)services.scopeProvider->visitScopeEntries(reference,
                                                   [&](const auto& entry) {
                                                     add(entry.name);

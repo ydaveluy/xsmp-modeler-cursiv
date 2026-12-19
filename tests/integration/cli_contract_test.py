@@ -963,10 +963,9 @@ class WorkspaceContracts(Contracts):
             "workspaceFolders": [{"name": project.name, "uri": project.as_uri()}],
             "capabilities": {"workspace": {"textDocumentContent": {"dynamicRegistration": True}}}})
         modern.send("initialized", {})
-        modern.request("workspace/symbol", {"query": "Barrier"})
-        self.assertTrue(any(notification.get("method") == "workspace/textDocumentContent/refresh"
-            and notification.get("params", {}).get("uri") == mirror
-            for notification in modern.notifications), modern.notifications)
+        modern.wait_notifications(lambda notes: any(
+            note.get("method") == "workspace/textDocumentContent/refresh"
+            and note.get("params", {}).get("uri") == mirror for note in notes))
         text = modern.request("workspace/textDocumentContent", {"uri": mirror})["text"]
         self.assertIn("catalogue external", text)
         self.assertEqual(text, server.request("workspace/textDocumentContent", {"uri": mirror})["text"])

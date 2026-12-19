@@ -550,7 +550,8 @@ std::map<std::string, std::string> loadProjectWorkspace(
     try {
       auto text = shared.fileSystemProvider->readFile(uri);
       requireUtf8(text, uri);
-      auto document = shared.documents->createDocument(uri, std::move(text));
+      auto document = shared.documents->createDocument(uri, std::move(text),
+                                                       cursiv::kNoCancel);
       descriptors.push_back(document.get());
     } catch (const cursiv::FileSystemError& error) {
       unreadable.emplace(uri, error.what());
@@ -560,7 +561,8 @@ std::map<std::string, std::string> loadProjectWorkspace(
   }
   if (const auto it = unreadable.find(targetUri); it != unreadable.end())
     throw cursiv::UsageError(it->second);
-  shared.documentBuilder->build(descriptors, {.validation = true});
+  shared.documentBuilder->build(descriptors, cursiv::kNoCancel,
+                                {.validation = true});
 
   const auto targetDoc = shared.documents->getDocument(targetUri);
   const auto* target =
@@ -934,7 +936,7 @@ int run(const Options& options) {
                             : std::string{};
     unreadable = loadProjectWorkspace(*shared, folders, target, options.path);
   } else {
-    shared->workspaceManager->initializeWorkspace(folders);
+    shared->workspaceManager->initializeWorkspace(folders, cursiv::kNoCancel);
   }
 
   cursiv::Document* selection = nullptr;
@@ -957,9 +959,11 @@ int run(const Options& options) {
       else {
         const auto mirror =
             xsmp::smpMirrorUri(cursiv::pathToFileUri(input.string()));
-        auto native = shared->documents->getOrCreateDocument(mirror);
+        auto native =
+            shared->documents->getOrCreateDocument(mirror, cursiv::kNoCancel);
         selection = native.get();
-        shared->documentBuilder->build(std::span(&selection, 1), {});
+        shared->documentBuilder->build(std::span(&selection, 1),
+                                       cursiv::kNoCancel);
       }
     } else
       selection = &cursiv::buildDocumentFromPath(input.string(), *shared);

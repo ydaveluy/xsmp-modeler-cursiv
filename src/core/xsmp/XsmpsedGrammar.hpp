@@ -8,9 +8,10 @@ namespace xsmp {
 struct Xsmpsed : cursiv::extends<DeploymentRules> {
   // A path may be the root alone, so what follows it can start the next
   // statement: these words are read as a name only when a name goes on.
-  using overrides = list<
-      replace<ValidID, rule<super | kw<"async"> | kw<"call"> | kw<"emit"> | kw<"execute">
-                            | kw<"property"> | kw<"transfer"> | kw<"trig">>>>;
+  using overrides =
+      list<replace<ValidID, rule<super | kw<"async"> | kw<"call"> | kw<"emit">
+                                 | kw<"execute"> | kw<"property">
+                                 | kw<"transfer"> | kw<"trig">>>>;
 
   // A task name may hold template placeholders.
   struct Name : rule<ref<ValidID> | ref<PATTERN>> {};
@@ -199,7 +200,8 @@ Use `until` to stop listening, `delay` to offset execution and `cycle` / `repeat
 event Observe on "PlatformReady" using mission delay "PT5S" cycle "PT30S" repeat 3
 ```)">() + assign<&xsmp::Event::task>(ref<TaskQualifiedName>)
             + kw<"on">
-            + assign<&xsmp::GlobalEventTriggeredEvent::startEvent>(ref<DecodedString>)
+            + assign<&xsmp::GlobalEventTriggeredEvent::startEvent>(
+                ref<DecodedString>)
             + option(kw<"until">
                      + assign<&xsmp::GlobalEventTriggeredEvent::stopEvent>(
                          ref<DecodedString>))

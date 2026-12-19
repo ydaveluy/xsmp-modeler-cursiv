@@ -77,8 +77,8 @@ TEST(XsmpprojectGrammar, ToolFileParses) {
 TEST(XsmpprojectGrammar, CarriageReturnLineFeedIsABlank) {
   auto shared = xsmp::createXsmpSharedServices();
   auto services = xsmp::createXsmpprojectServices(*shared);
-  const auto result =
-      services->parser->parse("project 'Demo'\r\nsource 'smdl'\r\n");
+  const auto result = services->parser->parse(
+      "project 'Demo'\r\nsource 'smdl'\r\n", cursiv::kNoCancel);
   ASSERT_TRUE(result.accepted);
   EXPECT_TRUE(result.diagnostics.empty());
 }
@@ -91,9 +91,11 @@ TEST(XsmpprojectGrammar, StringsAreTheTextBetweenTheirQuotes) {
       xsmp::createXsmpprojectServices(*shared));
   auto document = shared->documents->createDocument(
       "file:///escape/xsmp.project",
-      R"(project "A\u0041\a\0" source "src\\dir" tool "fake\x41")");
+      R"(project "A\u0041\a\0" source "src\\dir" tool "fake\x41")",
+      cursiv::kNoCancel);
   auto* raw = document.get();
-  shared->documentBuilder->build({&raw, 1}, {.validation = false});
+  shared->documentBuilder->build({&raw, 1}, cursiv::kNoCancel,
+                                 {.validation = false});
   ASSERT_TRUE(document->parseResult.accepted);
   const auto* project =
       cursiv::ast_cast<xsmp::Project>(document->parseResult.value);

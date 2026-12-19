@@ -46,7 +46,7 @@ TEST_F(DeploymentDocumentValidatorTest,
           "\"Boot\" }")};
   std::vector<cursiv::Document*> raw;
   for (const auto& document : documents) raw.push_back(document.get());
-  shared->documentBuilder->build(raw);
+  shared->documentBuilder->build(raw, cursiv::kNoCancel);
   for (const auto& document : users) clean(*document);
   const auto update = [&](std::string text, int version) {
     project->isOpen = true;
@@ -55,7 +55,7 @@ TEST_F(DeploymentDocumentValidatorTest,
         cursiv::TextDocument::create(std::string(project->uri), "xsmpproject",
                                      version, std::move(text)));
     const std::string_view changed[] = {project->uri};
-    shared->documentBuilder->update(changed, {});
+    shared->documentBuilder->update(changed, {}, cursiv::kNoCancel);
   };
   update("project 'App' source 'src'", 2);
   for (const auto& document : users)

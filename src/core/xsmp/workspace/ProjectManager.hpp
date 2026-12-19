@@ -9,7 +9,6 @@
 #include <span>
 #include <string_view>
 #include <unordered_set>
-#include <variant>
 #include <vector>
 #include <xsmp/ast.hpp>
 
@@ -122,7 +121,7 @@ class ProjectManager final : public cursiv::DefaultSharedCoreService,
   // anything else leaves them right. They are emptied when an update changes
   // those, and again once every document of that update is parsed: a project
   // not parsed yet would give a wrong answer.
-  cursiv::SimpleCache<std::monostate, std::vector<const Project*>> _projects;
+  cursiv::SimpleCache<std::vector<const Project*>> _projects;
   cursiv::SimpleCache<cursiv::DocumentId, const Project*> _projectCache;
 
   // By project, or by document for one no project owns.

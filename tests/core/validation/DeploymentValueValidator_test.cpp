@@ -243,11 +243,12 @@ Instance: "undecoded.\x"
   };
   // A date, a duration and a template value stay as written: their format is
   // what fails.
-  EXPECT_EQ(errors(*configuration),
-            (std::vector<std::string>{
-                R"('\x' needs a hexadecimal digit)",
-                "The value shall be a valid DateTime (e.g: 1970-01-01T00:00:00Z).",
-                "The value shall be a valid Duration (e.g: PT1S)."}));
+  EXPECT_EQ(
+      errors(*configuration),
+      (std::vector<std::string>{
+          R"('\x' needs a hexadecimal digit)",
+          "The value shall be a valid DateTime (e.g: 1970-01-01T00:00:00Z).",
+          "The value shall be a valid Duration (e.g: PT1S)."}));
   EXPECT_EQ(errors(*assembly),
             (std::vector<std::string>{
                 R"('\x' needs a hexadecimal digit)",

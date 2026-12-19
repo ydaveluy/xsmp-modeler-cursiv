@@ -21,7 +21,7 @@ TEST(DeploymentPathResolver, PathsQueriedBeforeLinkingResolveAfterTheBuild) {
   std::vector<std::shared_ptr<cursiv::Document>> documents;
   const auto add = [&](std::string name, std::string text) {
     auto document = shared->documents->createDocument(
-        "file:///prelinked/" + name, std::move(text));
+        "file:///prelinked/" + name, std::move(text), cursiv::kNoCancel);
     documents.push_back(document);
     return document;
   };
@@ -57,7 +57,7 @@ TEST(DeploymentPathResolver, PathsQueriedBeforeLinkingResolveAfterTheBuild) {
   EXPECT_EQ(xsmp::pathTarget(link->clientPath), nullptr);
   std::vector<cursiv::Document*> raw;
   for (const auto& document : documents) raw.push_back(document.get());
-  shared->documentBuilder->build(raw);
+  shared->documentBuilder->build(raw, cursiv::kNoCancel);
   const auto* target =
       cursiv::ast_cast<xsmp::Field>(xsmp::pathTarget(field->field));
   ASSERT_NE(target, nullptr);
@@ -86,8 +86,8 @@ struct Paths {
 
   std::shared_ptr<cursiv::Document> add(const std::string& path,
                                         std::string text) {
-    auto document = shared->documents->createDocument("file:///paths/" + path,
-                                                      std::move(text));
+    auto document = shared->documents->createDocument(
+        "file:///paths/" + path, std::move(text), cursiv::kNoCancel);
     documents.push_back(document);
     return document;
   }
@@ -95,7 +95,7 @@ struct Paths {
   void build() {
     std::vector<cursiv::Document*> raw;
     for (const auto& document : documents) raw.push_back(document.get());
-    shared->documentBuilder->build(raw);
+    shared->documentBuilder->build(raw, cursiv::kNoCancel);
   }
 
   template <class T>
@@ -241,7 +241,7 @@ TEST(DeploymentPathResolver, EditingATypeTheChainCrossesRevalidatesThePath) {
                      middle->uri, "xsmpcat",
                      middle->textDocument().version() + 1, std::move(text)));
     const std::string_view changed[] = {middle->uri};
-    paths.shared->documentBuilder->update(changed, {});
+    paths.shared->documentBuilder->update(changed, {}, cursiv::kNoCancel);
   };
   edit("catalogue O namespace o { public class S {} }");
   EXPECT_TRUE(Paths::has(*config, "shall resolve"));

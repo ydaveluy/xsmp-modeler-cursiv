@@ -20,7 +20,7 @@ class DeploymentCompletionProvider : public cursiv::DefaultCompletionProvider {
   using DefaultCompletionProvider::DefaultCompletionProvider;
   ::lsp::CompletionList getCompletion(
       const cursiv::Document&, const ::lsp::CompletionParams&,
-      const cursiv::CancellationToken& = {}) const override;
+      const cursiv::CancellationToken&) const override;
 
   cursiv::CompletionProviderOptions completionOptions() const override {
     return {.triggerCharacters = {"=", ".", "/", ":"},
@@ -112,9 +112,9 @@ class DeploymentCompletionProvider : public cursiv::DefaultCompletionProvider {
   void offerInterfaceLinks(const Context&, Accept,
                            const std::vector<RelativeComponent>&) const;
 
-  // The two ends of a link as snippet text, `from -> to`: a choice of each among
-  // the event sources and sinks of the components, or among their output and
-  // input fields, and a tab stop on `from` or `to` where there is none.
+  // The two ends of a link as snippet text, `from -> to`: a choice of each
+  // among the event sources and sinks of the components, or among their output
+  // and input fields, and a tab stop on `from` or `to` where there is none.
   [[nodiscard]] static std::string linkEnds(
       const std::vector<RelativeComponent>&, bool events, std::string_view from,
       std::string_view to);

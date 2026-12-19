@@ -17,9 +17,10 @@ struct Xsmpasb : cursiv::extends<DeploymentRules> {
              + name_goes_on> {};
 
   // A component name has at least one dot. A bare name refers to an assembly.
-  using overrides = list<
-      replace<StatementPath, rule<word_path<StatementWord> | super>>,
-      replace<QualifiedName, rule<ref<ValidID> + some(lit<"."> + ref<ValidID>)>>>;
+  using overrides =
+      list<replace<StatementPath, rule<word_path<StatementWord> | super>>,
+           replace<QualifiedName,
+                   rule<ref<ValidID> + some(lit<"."> + ref<ValidID>)>>>;
 
   // An instance name may hold template placeholders.
   struct InstanceName : rule<ref<PATTERN> | ref<ID>> {};

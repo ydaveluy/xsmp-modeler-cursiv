@@ -815,7 +815,8 @@ TEST(Solver,
     ASSERT_EQ(diagnostics.size(), expected.empty() ? 0u : 1u) << name;
     if (!expected.empty()) {
       EXPECT_EQ(diagnostics[0].message, expected) << name;
-      EXPECT_EQ(diagnostics[0].relatedInformation.size(), 1u) << name;
+      EXPECT_EQ(diagnostics[0].details.read().relatedInformation.size(), 1u)
+          << name;
     }
   }
 }

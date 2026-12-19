@@ -12,12 +12,13 @@
 #if defined(__wasi__)
 // The WASI host links a library into this program.
 extern "C" {
-__attribute__((import_module("xsmp"), import_name("load_library")))
-std::uint32_t xsmp_load_library(const char*, std::uint32_t);
-__attribute__((import_module("xsmp"), import_name("load_symbol")))
-void* xsmp_load_symbol(std::uint32_t, const char*, std::uint32_t);
-__attribute__((import_module("xsmp"), import_name("load_error")))
-std::uint32_t xsmp_load_error(char*, std::uint32_t);
+__attribute__((import_module("xsmp"),
+               import_name("load_library"))) std::uint32_t
+xsmp_load_library(const char*, std::uint32_t);
+__attribute__((import_module("xsmp"), import_name("load_symbol"))) void*
+xsmp_load_symbol(std::uint32_t, const char*, std::uint32_t);
+__attribute__((import_module("xsmp"), import_name("load_error"))) std::uint32_t
+xsmp_load_error(char*, std::uint32_t);
 
 // A library reads `errno` through this: see `wasi-errno.h`.
 int* xsmp_errno_location() { return &errno; }
@@ -47,6 +48,7 @@ void* openLibrary(const std::string&) {
   throw std::runtime_error(
       "A native Windows server loads no extension: use the WASI server");
 }
+
 void* librarySymbol(void*, const char*) { return nullptr; }
 #elif defined(__wasi__)
 [[noreturn]] void throwLoadError() {
@@ -57,17 +59,18 @@ void* librarySymbol(void*, const char*) { return nullptr; }
       message.size()));
   throw std::runtime_error(message);
 }
+
 void* openLibrary(const std::string& path) {
-  const auto library = xsmp_load_library(
-      path.data(), static_cast<std::uint32_t>(path.size()));
+  const auto library =
+      xsmp_load_library(path.data(), static_cast<std::uint32_t>(path.size()));
   if (!library) throwLoadError();
   return reinterpret_cast<void*>(static_cast<std::uintptr_t>(library));
 }
+
 void* librarySymbol(void* library, const char* name) {
-  auto* const symbol =
-      xsmp_load_symbol(static_cast<std::uint32_t>(
-                           reinterpret_cast<std::uintptr_t>(library)),
-                       name, static_cast<std::uint32_t>(std::strlen(name)));
+  auto* const symbol = xsmp_load_symbol(
+      static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(library)),
+      name, static_cast<std::uint32_t>(std::strlen(name)));
   if (!symbol) throwLoadError();
   return symbol;
 }
@@ -82,6 +85,7 @@ void* openLibrary(const std::string& path) {
   if (!library) throw std::runtime_error(dlerror());
   return library;
 }
+
 void* librarySymbol(void* library, const char* name) {
   auto* const symbol = dlsym(library, name);
   if (!symbol)

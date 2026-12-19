@@ -15,7 +15,8 @@ TEST(XsmpprojectRenameProvider, PreservesQuotedDeclarationAndReferences) {
                                    "file:///p/xsmp.project");
   const auto position = cursiv::toLsp(profile->textDocument().positionAt(11));
   const auto& provider = *ws.language("xsmpproject").renameProvider;
-  const auto edits = provider.rename(*profile, position, "new-profile");
+  const auto edits =
+      provider.rename(*profile, position, "new-profile", cursiv::kNoCancel);
   ASSERT_TRUE(edits && edits->changes);
   const auto profileEdit =
       edits->changes->find(::lsp::DocumentUri::parse(profile->uri));
@@ -43,12 +44,14 @@ TEST(XsmpprojectRenameProvider, RenamesLogicalProjectNamesFromEitherDocument) {
     for (const auto& doc : {project, user}) {
       auto pos = cursiv::toLsp(doc->textDocument().positionAt(
           doc->textDocument().getText().find("Original")));
-      EXPECT_FALSE(provider.rename(*doc, pos, "Both \" and '"));
-      const auto prepared = provider.prepareRename(*doc, pos);
+      EXPECT_FALSE(
+          provider.rename(*doc, pos, "Both \" and '", cursiv::kNoCancel));
+      const auto prepared =
+          provider.prepareRename(*doc, pos, cursiv::kNoCancel);
       ASSERT_TRUE(prepared);
       EXPECT_EQ(doc->textDocument().getText(cursiv::fromLsp(*prepared)),
                 "Original");
-      const auto edit = provider.rename(*doc, pos, name);
+      const auto edit = provider.rename(*doc, pos, name, cursiv::kNoCancel);
       ASSERT_TRUE(edit && edit->changes) << name;
       ASSERT_EQ(edit->changes->size(), 2u);
       auto apply = [&](const auto& source) {

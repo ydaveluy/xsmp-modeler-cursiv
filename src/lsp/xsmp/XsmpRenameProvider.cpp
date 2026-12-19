@@ -45,8 +45,7 @@ std::string spelled(const cursiv::Document& document, cursiv::TextOffset begin,
                     cursiv::TextOffset end) {
   const auto& cst = document.parseResult.cst();
   std::string text;
-  for (auto id = cst.leafAfter(begin); id < cst.size();
-       id = cst.nextLeaf(id)) {
+  for (auto id = cst.leafAfter(begin); id < cst.size(); id = cst.nextLeaf(id)) {
     const auto leaf = cst.asLeaf(id);
     if (leaf.begin >= end) break;
     if (leaf.begin >= begin && !leaf.hidden) text += cst.text(leaf.id);
@@ -105,8 +104,8 @@ std::optional<::lsp::WorkspaceEdit> XsmpRenameProvider::rename(
           qualifiedAfterRename(*node, *target, targetName->name);
       for (const auto& reference :
            services.references->findReferences({&node, 1}, {}, token)) {
-        const auto source =
-            services.shared().documents->getDocument(reference.sourceDocumentId);
+        const auto source = services.shared().documents->getDocument(
+            reference.sourceDocumentId);
         if (!source) continue;
         const auto& text = source->textDocument();
         if (reference.sourceEnd > text.getText().size()) continue;

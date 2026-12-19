@@ -48,7 +48,8 @@ bool isPrefixOfIgnoringCase(std::string_view prefix, std::string_view word) {
 bool writes(const cursiv::CompletionContext& context,
             const cursiv::AstTypeTag* type, std::string_view property) {
   return std::ranges::any_of(context.features, [&](const auto& next) {
-    return next.type == type && next.property == property;
+    return next.property && next.property->owner == type
+           && next.property->name == property;
   });
 }
 

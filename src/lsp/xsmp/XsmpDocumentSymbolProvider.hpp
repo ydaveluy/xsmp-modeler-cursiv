@@ -17,8 +17,7 @@ class XsmpDocumentSymbolProvider final : public cursiv::DocumentSymbolProvider {
       : services(services) {}
 
   std::vector<::lsp::DocumentSymbol> getSymbols(
-      const cursiv::Document&,
-      const cursiv::CancellationToken& = {}) const override;
+      const cursiv::Document&, const cursiv::CancellationToken&) const override;
 
  private:
   const cursiv::LspServices& services;

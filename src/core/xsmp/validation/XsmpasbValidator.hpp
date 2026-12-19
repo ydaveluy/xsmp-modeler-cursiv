@@ -44,46 +44,22 @@ class XsmpasbValidator final : public DeploymentValidator {
 
 template <typename Services>
 void registerXsmpasbValidationChecks(Services& services) {
-  using Registry = cursiv::ValidationRegistry;
-  auto& registry = *services.validationRegistry;
-  auto& validator = *services.validator;
-  registry.registerChecks({
-      Registry::makeValidationCheck<&XsmpasbValidator::checkPath>(validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkFieldValue>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkIntValue>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkFloatValue>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkArrayValue>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkChar8Value>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkInt32Parameter>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkStringParameter>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkAssembly>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkEventLink>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkFieldLink>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkInterfaceLink>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkModelInstance>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkAssemblyInstance>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkSubInstance>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkGlobalEventHandler>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkOperationCall>(
-          validator),
-      Registry::makeValidationCheck<&XsmpasbValidator::checkPropertyValue>(
-          validator),
-  });
+  cursiv::ValidationRegistry& registry = *services.validationRegistry;
+  const auto& validator = *services.validator;
+  registry.registerChecks<
+      &XsmpasbValidator::checkPath, &XsmpasbValidator::checkFieldValue,
+      &XsmpasbValidator::checkIntValue, &XsmpasbValidator::checkFloatValue,
+      &XsmpasbValidator::checkArrayValue, &XsmpasbValidator::checkChar8Value,
+      &XsmpasbValidator::checkInt32Parameter,
+      &XsmpasbValidator::checkStringParameter, &XsmpasbValidator::checkAssembly,
+      &XsmpasbValidator::checkEventLink, &XsmpasbValidator::checkFieldLink,
+      &XsmpasbValidator::checkInterfaceLink,
+      &XsmpasbValidator::checkModelInstance,
+      &XsmpasbValidator::checkAssemblyInstance,
+      &XsmpasbValidator::checkSubInstance,
+      &XsmpasbValidator::checkGlobalEventHandler,
+      &XsmpasbValidator::checkOperationCall,
+      &XsmpasbValidator::checkPropertyValue>(validator);
 }
 
 }  // namespace xsmp

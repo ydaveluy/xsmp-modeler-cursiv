@@ -792,8 +792,9 @@ TEST(XsmpcatValidator, FieldShadowingInheritedFieldIsDuplicate) {
       result.document->diagnostics,
       [](const auto& d) { return d.message.starts_with("Duplicated name"); });
   ASSERT_NE(duplicate, result.document->diagnostics.end());
-  ASSERT_EQ(duplicate->relatedInformation.size(), 1u);
-  EXPECT_EQ(duplicate->relatedInformation[0].message, "n.Base.x");
+  ASSERT_EQ(duplicate->details.read().relatedInformation.size(), 1u);
+  EXPECT_EQ(duplicate->details.read().relatedInformation[0].message,
+            "n.Base.x");
 }
 
 // ...but a Property/Constant of the same name as one inherited from a base IS
@@ -2860,8 +2861,8 @@ namespace demo {
     if (d.message ==
         "A Field of a Model or Service shall not use a type containing a "
         "String8 field.") {
-      ASSERT_EQ(d.relatedInformation.size(), 1u);
-      EXPECT_EQ(d.relatedInformation[0].message,
+      ASSERT_EQ(d.details.read().relatedInformation.size(), 1u);
+      EXPECT_EQ(d.details.read().relatedInformation[0].message,
                 "String8 field demo.Packet.label");
     }
 }
@@ -3236,9 +3237,10 @@ std::vector<std::string> relatedOf(const cursiv::Document& document,
   std::vector<std::string> related;
   for (const auto& d : document.diagnostics)
     if (d.message == message)
-      related.push_back(d.relatedInformation.empty()
-                            ? std::string{}
-                            : d.relatedInformation.front().message);
+      related.push_back(
+          d.details.read().relatedInformation.empty()
+              ? std::string{}
+              : d.details.read().relatedInformation.front().message);
   return related;
 }
 
@@ -3323,7 +3325,7 @@ TEST(XsmpcatValidator, FieldSummariesFollowAnEdit) {
         cursiv::TextDocument::create(std::string(document->uri), "xsmpcat",
                                      version, text(leaf)));
     const std::string_view changed[] = {document->uri};
-    shared.documentBuilder->update(changed, {});
+    shared.documentBuilder->update(changed, {}, cursiv::kNoCancel);
   };
   edit("Smp.String8", 2);
   EXPECT_EQ(relatedOf(*document, kString8),

@@ -39,13 +39,10 @@ void XsmpSdkValidator::checkProperty(const Property& property,
 
 void registerXsmpSdkValidationChecks(
     XsmpcatCoreServices& services, const cursiv::ValidationCategory& category) {
-  using Registry = cursiv::ValidationRegistry;
   // It holds nothing, so one serves every workspace.
   static const XsmpSdkValidator validator;
-  services.validationRegistry->registerChecks(
-      {Registry::makeValidationCheck<&XsmpSdkValidator::checkProperty>(
-          validator)},
-      &category);
+  services.validationRegistry->registerChecks<&XsmpSdkValidator::checkProperty>(
+      validator, &category);
 }
 
 }  // namespace xsmp

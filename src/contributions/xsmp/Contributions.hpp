@@ -14,8 +14,8 @@
 
 // The profiles and tools a project can select in its `xsmp.project`. Each is a
 // `Contribution`: its names and the callbacks that generate, scaffold and
-// validate for it. A `Registry` holds those of one workspace: the built-in ones,
-// and those of the extensions, which are libraries: see `Extension.hpp`.
+// validate for it. A `Registry` holds those of one workspace: the built-in
+// ones, and those of the extensions, which are libraries: see `Extension.hpp`.
 
 namespace xsmp {
 
@@ -103,8 +103,8 @@ struct Contribution {
   std::function<void(ScaffoldContext&)> scaffolder;
 
   // Register the checks of the contribution under the category they are given,
-  // which a document runs when its project selects the contribution. Registration
-  // runs under the workspace write lock, before activation.
+  // which a document runs when its project selects the contribution.
+  // Registration runs under the workspace write lock, before activation.
   std::vector<std::function<void(XsmpSharedCoreServices&,
                                  const cursiv::ValidationCategory&)>>
       validations;

@@ -27,6 +27,11 @@ class DeploymentScopeProvider : public cursiv::DefaultScopeProvider {
       const override;
 
  protected:
+  bool visitGlobalScope(
+      const cursiv::ReferenceInfo&, const cursiv::NameQuery&,
+      cursiv::FunctionRef<bool(const cursiv::AstNodeDescription&)>)
+      const override;
+
   using NodeVisitor = cursiv::FunctionRef<bool(const cursiv::AstNode*)>;
 
   // Whether `segment` of `path` may name `target`.
@@ -42,11 +47,6 @@ class DeploymentScopeProvider : public cursiv::DefaultScopeProvider {
   }
 
  private:
-  // Whether the site can hold `description`: its type fits the narrowing of the
-  // site and one of the targets of the reference.
-  bool accepts(const cursiv::ReferenceInfo& context,
-               const cursiv::AstNodeDescription& description) const;
-
   // Everything the site can name: what only this language has, the members for
   // a path or a local name, otherwise the enclosing scopes and then the
   // documents the project makes visible. Those written as `name`, when it is

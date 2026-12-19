@@ -13,12 +13,12 @@ class XsmpRenameProvider final : public cursiv::DefaultRenameProvider {
   using cursiv::DefaultRenameProvider::DefaultRenameProvider;
   std::optional<::lsp::Range> prepareRename(
       const cursiv::Document&, ::lsp::Position,
-      const cursiv::CancellationToken& = {}) const override;
+      const cursiv::CancellationToken&) const override;
 
   std::optional<::lsp::WorkspaceEdit> rename(
       const cursiv::Document& document, ::lsp::Position position,
       std::string_view newName,
-      const cursiv::CancellationToken& token = {}) const override;
+      const cursiv::CancellationToken& token) const override;
 };
 
 }  // namespace xsmp

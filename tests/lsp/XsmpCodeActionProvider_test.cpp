@@ -40,7 +40,7 @@ TEST(XsmpCodeActionProvider, MissingUuidFixPreservesExistingDescription) {
     }
   const auto actions =
       world.language("xsmpcat").codeActionProvider->getCodeActions(
-          *result.document, params);
+          *result.document, params, cursiv::kNoCancel);
   const auto fix = std::ranges::find_if(actions, [](const auto& action) {
     return action.title == "Generate missing UUID.";
   });
@@ -78,7 +78,7 @@ std::string withMissingUuid(xsmp::TestWorkspace& world,
     }
   const auto actions =
       world.language("xsmpcat").codeActionProvider->getCodeActions(
-          *result.document, params);
+          *result.document, params, cursiv::kNoCancel);
   if (actions.empty()) return "<no action>";
   auto changed = xsmp::applyTextEdits(
       *result.document, actions.front().edit->changes->begin()->second);
@@ -129,7 +129,8 @@ TEST(XsmpCodeActionProvider, SyntaxErrorInAPathOffersNoUnsafe) {
     params.context.diagnostics.push_back(std::move(wire));
   }
   EXPECT_TRUE(world.language("xsmpcfg")
-                  .codeActionProvider->getCodeActions(*document, params)
+                  .codeActionProvider
+                  ->getCodeActions(*document, params, cursiv::kNoCancel)
                   .empty());
 }
 
@@ -149,8 +150,8 @@ TEST(XsmpCodeActionProvider, InvalidDeploymentPathCanBeMarkedUnsafe) {
   second.message = "Another issue on the same path";
   params.context.diagnostics.push_back(std::move(second));
   const auto actions =
-      world.language("xsmpcfg").codeActionProvider->getCodeActions(*document,
-                                                                   params);
+      world.language("xsmpcfg").codeActionProvider->getCodeActions(
+          *document, params, cursiv::kNoCancel);
   const auto fix = std::ranges::find_if(actions, [](const auto& action) {
     return action.title == "Declare as `unsafe`.";
   });
@@ -161,5 +162,7 @@ TEST(XsmpCodeActionProvider, InvalidDeploymentPathCanBeMarkedUnsafe) {
   const auto changed =
       xsmp::applyTextEdits(*document, fix->edit->changes->begin()->second);
   EXPECT_NE(changed.find("unsafe /Root"), std::string::npos);
-  EXPECT_TRUE(world.language("xsmpcfg").parser->parse(changed).accepted);
+  EXPECT_TRUE(world.language("xsmpcfg")
+                  .parser->parse(changed, cursiv::kNoCancel)
+                  .accepted);
 }

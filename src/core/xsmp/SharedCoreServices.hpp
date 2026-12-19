@@ -1,9 +1,9 @@
 #pragma once
 
+#include <cursiv/services/SharedCoreServices.hpp>
 #include <cursiv/validation/ValidationCategory.hpp>
 #include <functional>
 #include <map>
-#include <cursiv/services/SharedCoreServices.hpp>
 #include <memory>
 #include <string>
 #include <unordered_map>

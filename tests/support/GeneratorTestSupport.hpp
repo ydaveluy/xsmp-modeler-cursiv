@@ -56,10 +56,11 @@ struct ToolFixture {
   }
 
   const Catalogue& parse(std::string text) {
-    auto document = shared->documents->createDocument("file:///tool.xsmpcat",
-                                                      std::move(text));
+    auto document = shared->documents->createDocument(
+        "file:///tool.xsmpcat", std::move(text), cursiv::kNoCancel);
     auto* raw = document.get();
-    shared->documentBuilder->build(std::span(&raw, 1), {.validation = false});
+    shared->documentBuilder->build(std::span(&raw, 1), cursiv::kNoCancel,
+                                   {.validation = false});
     EXPECT_TRUE(document->parseResult.accepted);
     return *cursiv::ast_cast<const Catalogue>(document->parseResult.value);
   }

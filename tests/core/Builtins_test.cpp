@@ -29,12 +29,14 @@ TEST(Builtins, AutoLoadedOnRegistration) {
   auto document = shared->documents->createDocument(
       "file:///user.xsmpcat",
       "catalogue test\n"
-      "namespace demo { struct S { field Bool c } }\n");
+      "namespace demo { struct S { field Bool c } }\n",
+      cursiv::kNoCancel);
 
   cursiv::BuildOptions options;
   options.validation = false;
   auto* raw = document.get();
-  shared->documentBuilder->build(std::span(&raw, 1), options);
+  shared->documentBuilder->build(std::span(&raw, 1), cursiv::kNoCancel,
+                                 options);
 
   ASSERT_TRUE(document->parseResult.accepted);
   auto* catalogue = cursiv::ast_cast<Catalogue>(document->parseResult.value);
@@ -59,7 +61,8 @@ TEST(Builtins, StandardCataloguesHaveNoDiagnostics) {
   for (const auto& document : shared->documents->all())
     if (xsmp::isBuiltinUri(document->uri)) builtins.push_back(document.get());
   ASSERT_FALSE(builtins.empty());
-  shared->documentBuilder->build(builtins, {.validation = true});
+  shared->documentBuilder->build(builtins, cursiv::kNoCancel,
+                                 {.validation = true});
   for (const auto* document : builtins)
     for (const auto& diagnostic : document->diagnostics)
       ADD_FAILURE() << document->uri << ": " << diagnostic.message;

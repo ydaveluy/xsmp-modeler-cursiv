@@ -321,9 +321,8 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
         _options(std::move(options)),
         _errors(std::move(errors)) {}
 
-  void initializeWorkspace(
-      std::span<const cursiv::WorkspaceFolder> folders,
-      const cursiv::CancellationToken& token = {}) override {
+  void initializeWorkspace(std::span<const cursiv::WorkspaceFolder> folders,
+                           const cursiv::CancellationToken& token) override {
     scan(folders, token, {});
   }
 
@@ -339,7 +338,7 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
           && std::ranges::any_of(_folders,
                                  [&](const auto& folder) {
                                    return cursiv::containsUri(folder.uri,
-                                                               document->uri);
+                                                              document->uri);
                                  })
           && !std::ranges::any_of(folders, [&](const auto& folder) {
                return cursiv::containsUri(folder.uri, document->uri);
@@ -352,7 +351,7 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
       std::vector<std::string> newlyRead;
       for (const auto& folder : folders) {
         if (selected && !selected(folder.uri + "/xsmp.project")) continue;
-        for (const auto& uri : searchFolder(getRootFolder(folder)))
+        for (const auto& uri : searchFolder(getRootFolder(folder), token))
           if (!shared.documents->hasDocument(uri)
               && (!selected || selected(uri))) {
             try {
@@ -429,8 +428,8 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
       std::error_code error;
       return std::filesystem::is_regular_file(source, error)
              && std::filesystem::exists(*path, error)
-                    == _active.contains(smpMirrorUri(
-                        cursiv::pathToFileUri(source.string())));
+                    == _active.contains(
+                        smpMirrorUri(cursiv::pathToFileUri(source.string())));
     }
     return false;
   }
@@ -438,30 +437,8 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
   // A native document follows the walk of the default manager, over the folders
   // of this class. A mirror needs its XML source in a source root.
   bool isIncluded(const cursiv::FileSystemNode& entry) const override {
-    if (!isSmpMirrorUri(entry.uri)) {
-      auto held = false;
-      for (const auto& folder : _folders) {
-        const auto root = cursiv::normalizeUri(folder.uri);
-        if (!cursiv::containsUri(root, entry.uri)) continue;
-        held = true;
-        auto step = entry;
-        auto included = true;
-        while (!step.uri.empty() && !cursiv::containsUri(step.uri, root)) {
-          if (!shouldIncludeEntry(step)) {
-            included = false;
-            break;
-          }
-          while (step.uri.ends_with('/')) step.uri.pop_back();
-          const auto slash = step.uri.rfind('/');
-          step = {
-              .isFile = false,
-              .isDirectory = true,
-              .uri = step.uri.substr(0, slash == step.uri.npos ? 0 : slash)};
-        }
-        if (included) return true;
-      }
-      return !held && shouldIncludeEntry(entry);
-    }
+    if (!isSmpMirrorUri(entry.uri))
+      return DefaultWorkspaceManager::isIncluded(entry);
     if (!DefaultWorkspaceManager::shouldIncludeEntry(entry)) return false;
     const auto source = sourceDocumentUri(entry.uri);
     std::scoped_lock lock(_errors->mutex);
@@ -506,10 +483,10 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
           }
         }
         overrides.insert_or_assign(
-            std::string(uri),
-            shared.documentFactory->fromString(std::move(text), uri));
+            std::string(uri), shared.documentFactory->fromString(
+                                  std::move(text), uri, cursiv::kNoCancel));
       }
-    return prepare(overrides, {});
+    return prepare(overrides, cursiv::kNoCancel);
   }
 
  private:
@@ -554,7 +531,7 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
           const auto root = (directory / path).lexically_normal();
           // A source outside the folder of its project is ignored.
           if (cursiv::containsUri(directoryUri,
-                                   cursiv::pathToFileUri(root.string())))
+                                  cursiv::pathToFileUri(root.string())))
             roots.insert(root);
         }
     }
@@ -680,14 +657,14 @@ class SmpDocumentBuilder final : public cursiv::DocumentBuilder {
   }
 
   void build(std::span<cursiv::Document* const> documents,
-             const cursiv::BuildOptions& options = {},
-             const cursiv::CancellationToken& token = {}) override {
-    _underlying->build(documents, options, token);
+             const cursiv::CancellationToken& token,
+             const cursiv::BuildOptions& options = {}) override {
+    _underlying->build(documents, token, options);
   }
 
   void update(std::span<const std::string_view> changed,
               std::span<const std::string_view> deleted,
-              const cursiv::CancellationToken& token = {}) override {
+              const cursiv::CancellationToken& token) override {
     auto* manager =
         dynamic_cast<SmpWorkspaceManager*>(_shared.workspaceManager.get());
     const auto relevant = [&](auto uris) {
@@ -734,13 +711,13 @@ class SmpDocumentBuilder final : public cursiv::DocumentBuilder {
 
   cursiv::WaitOutcome waitUntil(
       cursiv::DocumentState state,
-      const cursiv::CancellationToken& token = {}) const override {
+      const cursiv::CancellationToken& token) const override {
     return _underlying->waitUntil(state, token);
   }
 
   cursiv::WaitOutcome waitUntil(
       cursiv::DocumentState state, cursiv::DocumentId id,
-      const cursiv::CancellationToken& token = {}) const override {
+      const cursiv::CancellationToken& token) const override {
     return _underlying->waitUntil(state, id, token);
   }
 
@@ -774,7 +751,7 @@ void initializeProjectWorkspace(
     std::span<const cursiv::WorkspaceFolder> folders,
     const std::function<bool(std::string_view)>& selected) {
   dynamic_cast<SmpWorkspaceManager&>(*shared.workspaceManager)
-      .scan(folders, {}, selected);
+      .scan(folders, cursiv::kNoCancel, selected);
 }
 
 MirrorRefreshResult takeMirrorChanges(cursiv::SharedCoreServices& shared) {

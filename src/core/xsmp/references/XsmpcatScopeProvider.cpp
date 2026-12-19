@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cursiv/syntax-tree/AstReflection.hpp>
 #include <cursiv/workspace/Document.hpp>
 #include <cursiv/workspace/Documents.hpp>
 #include <cursiv/workspace/IndexManager.hpp>
@@ -17,17 +18,10 @@ using cursiv::AstNode;
 using cursiv::AstNodeDescription;
 using cursiv::ReferenceInfo;
 
-// The document the reference is written in.
-const cursiv::Document* home(const ReferenceInfo& context) {
-  return context.document    ? context.document
-         : context.container ? context.container->getDocument()
-                             : nullptr;
-}
-
 // The field of a designated initializer, which only the structure being
 // initialized can answer.
 bool designated(const ReferenceInfo& context) {
-  return context.property == "field"
+  return context.propertyName() == "field"
          && cursiv::ast_cast<DesignatedInitializer>(context.container);
 }
 
@@ -74,16 +68,13 @@ class Scopes {
 
 }  // namespace
 
-bool XsmpcatScopeProvider::acceptEntry(const ReferenceInfo& context,
-                                       const AstNodeDescription& entry) const {
-  return _xsmpServices.astReflection->accepts(context, entry.type);
-}
-
 bool XsmpcatScopeProvider::visitLocal(
     const ReferenceInfo& context, std::string_view name,
     cursiv::FunctionRef<bool(const AstNodeDescription&)> visitor) const {
-  if (!home(context)) return true;
+  const auto* source = context.getDocument();
+  if (!source) return true;
 
+  const auto filter = context.filter();
   Scopes scopes;
   if (designated(context)) {
     const auto* expected =
@@ -95,7 +86,7 @@ bool XsmpcatScopeProvider::visitLocal(
     // Resolving an owner's base must not consult that owner's inheritance.
     const auto* first = context.container;
     if (cursiv::ast_cast<Type>(first)) first = first->parent;
-    for (const auto* scope = first; scope && scope != home(context);
+    for (const auto* scope = first; scope && scope != source;
          scope = scope->parent) {
       if (cursiv::ast_cast<Type>(scope))
         scopes.addWithBases(scope);
@@ -104,7 +95,7 @@ bool XsmpcatScopeProvider::visitLocal(
     }
   }
 
-  const auto nameHash = cursiv::LocalSymbols::hashName(name);
+  const cursiv::NameQuery query{name, true};
   for (const auto* scope : scopes.list()) {
     const auto* document = scope->getDocument();
     if (!document) continue;
@@ -125,15 +116,13 @@ bool XsmpcatScopeProvider::visitLocal(
     // The last declared of several homonyms wins.
     if (!lookup.empty()) {
       const AstNodeDescription* last = nullptr;
-      const auto lookupHash = lookup.size() == name.size()
-                                  ? nameHash
-                                  : cursiv::LocalSymbols::hashName(lookup);
-      (void)symbols.find(scope, lookup, lookupHash)
-          .forEach([&](const AstNodeDescription& entry) {
-            if (entry.name == lookup && acceptEntry(context, entry))
-              last = &entry;
-            return true;
-          });
+      const auto& key = lookup.size() == name.size()
+                            ? query
+                            : cursiv::NameQuery{lookup, true};
+      symbols.visitNamed(scope, key, [&](const AstNodeDescription& entry) {
+        if (filter.accepts(entry.type)) last = &entry;
+        return true;
+      });
       if (last && !visitor(*last)) return false;
       continue;
     }
@@ -142,7 +131,7 @@ bool XsmpcatScopeProvider::visitLocal(
     std::unordered_set<std::string_view> names;
     for (auto at = entries.end(); at != entries.begin();) {
       const auto& entry = *--at;
-      if (!acceptEntry(context, entry) || !names.insert(entry.name).second)
+      if (!filter.accepts(entry.type) || !names.insert(entry.name).second)
         continue;
       if (!visitor(entry)) return false;
     }
@@ -152,6 +141,7 @@ bool XsmpcatScopeProvider::visitLocal(
 
 const AstNodeDescription* XsmpcatScopeProvider::getScopeEntry(
     const ReferenceInfo& context, std::string_view name) const {
+  if (name.empty()) return nullptr;
   const AstNodeDescription* found = nullptr;
   (void)visitLocal(context, name, [&](const AstNodeDescription& entry) {
     found = &entry;
@@ -159,47 +149,12 @@ const AstNodeDescription* XsmpcatScopeProvider::getScopeEntry(
   });
   if (found || designated(context)) return found;
 
-  const auto& reflection = *_xsmpServices.astReflection;
-  return getGlobalScopeEntry(context, name,
-                             reflection.referenceAccepts(context.reference),
-                             reflection, true);
-}
-
-bool XsmpcatScopeProvider::visitScopeEntries(
-    const ReferenceInfo& context,
-    cursiv::FunctionRef<bool(const AstNodeDescription&)> visitor) const {
-  if (!visitLocal(context, {}, visitor)) return false;
-  if (designated(context)) return true;
-  const auto& reflection = *_xsmpServices.astReflection;
-  return visitGlobalScopeEntries(context,
-                                 reflection.referenceAccepts(context.reference),
-                                 reflection, visitor);
-}
-
-bool XsmpcatScopeProvider::visitScopeEntries(
-    const ReferenceInfo& context, std::string_view name,
-    cursiv::FunctionRef<bool(const AstNodeDescription&)> visitor) const {
-  if (name.empty()) return true;
-  if (!visitLocal(context, name, visitor)) return false;
-  if (designated(context)) return true;
-  const auto& reflection = *_xsmpServices.astReflection;
-  return visitGlobalScopeEntries(context, name,
-                                 reflection.referenceAccepts(context.reference),
-                                 reflection, true, visitor);
-}
-
-const AstNodeDescription* XsmpcatScopeProvider::getGlobalScopeEntry(
-    const ReferenceInfo& context, std::string_view name,
-    cursiv::AcceptSet accepts, const cursiv::AstReflection& reflection,
-    bool caseSensitive) const {
   // Prefer canonical names, then the current document, then other user
   // documents.
-  const AstNodeDescription* found = nullptr;
   std::tuple<bool, int, std::string_view, cursiv::NodeId> priority{};
-  const auto* document = home(context);
-  (void)visitGlobalScopeEntries(
-      context, name, accepts, reflection, caseSensitive,
-      [&](const AstNodeDescription& entry) {
+  const auto* document = context.getDocument();
+  (void)visitGlobalScope(
+      context, {name, true}, [&](const AstNodeDescription& entry) {
         const auto target =
             _xsmpServices.shared.documents->getDocument(entry.documentId);
         const auto locality = document && entry.documentId == document->id ? 2
@@ -218,44 +173,50 @@ const AstNodeDescription* XsmpcatScopeProvider::getGlobalScopeEntry(
   return found;
 }
 
-bool XsmpcatScopeProvider::visitGlobalScopeEntries(
-    const ReferenceInfo& context, cursiv::AcceptSet,
-    const cursiv::AstReflection&,
+bool XsmpcatScopeProvider::visitScopeEntries(
+    const ReferenceInfo& context,
     cursiv::FunctionRef<bool(const AstNodeDescription&)> visitor) const {
-  const auto* document = home(context);
+  if (!visitLocal(context, {}, visitor)) return false;
+  return designated(context) || visitGlobalScope(context, {{}, true}, visitor);
+}
+
+bool XsmpcatScopeProvider::visitScopeEntries(
+    const ReferenceInfo& context, std::string_view name,
+    cursiv::FunctionRef<bool(const AstNodeDescription&)> visitor) const {
+  if (name.empty()) return true;
+  if (!visitLocal(context, name, visitor)) return false;
+  return designated(context)
+         || visitGlobalScope(context, {name, true}, visitor);
+}
+
+bool XsmpcatScopeProvider::visitGlobalScope(
+    const ReferenceInfo& context, const cursiv::NameQuery& query,
+    cursiv::FunctionRef<bool(const AstNodeDescription&)> visitor) const {
+  const auto* document = context.getDocument();
   if (!document) return true;
   const auto visible =
       _xsmpServices.shared.projectManager->getVisibleDocumentIds(*document);
-  const std::vector<cursiv::DocumentId> ids(visible->begin(), visible->end());
-  return _xsmpServices.shared.indexManager->visitElements(
-      nullptr, ids, [&](const AstNodeDescription& entry) {
-        return !acceptEntry(context, entry) || visitor(entry);
-      });
-}
+  const auto filter = context.filter();
+  if (query.name.empty()) {
+    if (visible->empty()) return true;
+    const std::vector<cursiv::DocumentId> ids(visible->begin(), visible->end());
+    return shared.indexManager->visitElements(
+        nullptr, ids, [&](const AstNodeDescription& entry) {
+          return !filter.accepts(entry.type) || visitor(entry);
+        });
+  }
 
-bool XsmpcatScopeProvider::visitGlobalScopeEntries(
-    const ReferenceInfo& context, std::string_view name,
-    cursiv::AcceptSet accepts, const cursiv::AstReflection& reflection,
-    bool caseSensitive,
-    cursiv::FunctionRef<bool(const AstNodeDescription&)> visitor) const {
-  const auto* document = home(context);
-  if (!document || name.empty()) return true;
-  const auto visible =
-      _xsmpServices.shared.projectManager->getVisibleDocumentIds(*document);
   const auto take = [&](const AstNodeDescription& entry) {
-    return !visible->contains(entry.documentId) || !acceptEntry(context, entry)
+    return !visible->contains(entry.documentId) || !filter.accepts(entry.type)
            || visitor(entry);
   };
-  auto& index = *_xsmpServices.shared.indexManager;
-  const auto visit = [&](std::string_view spelling) {
-    if (auto* refs = document->parseResult.references.get())
-      refs->importedNames.record(cursiv::LocalSymbols::hashName(spelling));
-    return index.visitByName(spelling, caseSensitive, accepts, reflection,
-                             take);
-  };
-  if (!visit(name)) return false;
-  for (const auto prefix : {"Smp.", "Attributes."})
-    if (!visit(std::string(prefix) + std::string(name))) return false;
+  if (!DefaultScopeProvider::visitGlobalScope(context, query, take))
+    return false;
+  for (const auto prefix : {"Smp.", "Attributes."}) {
+    const auto alias = std::string(prefix) + std::string(query.name);
+    if (!DefaultScopeProvider::visitGlobalScope(context, {alias, true}, take))
+      return false;
+  }
   return true;
 }
 

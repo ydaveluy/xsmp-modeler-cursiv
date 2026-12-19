@@ -15,14 +15,9 @@ const AstNodeDescription* descriptionOf(const AstNode* node) {
   const auto* document = node->getDocument();
   if (!document) return nullptr;
   const auto& symbols = document->localSymbols;
-  const auto name = nameOf(node);
-  const AstNodeDescription* found = nullptr;
-  (void)symbols.find(node->parent, name, cursiv::LocalSymbols::hashName(name))
-      .forEach([&](const AstNodeDescription& d) {
-        if (d.node != node) return true;
-        found = &d;
-        return false;
-      });
+  const auto* found = symbols.firstNamed(
+      node->parent, {nameOf(node), false},
+      [&](const AstNodeDescription& d) { return d.node == node; });
   if (found) return found;
   // An entry under another name than its own.
   for (const auto& d : symbols.forContainer(node->parent))

@@ -73,8 +73,8 @@ TEST(SourceUri,
 }
 
 #include <cursiv/services/ServiceRegistry.hpp>
-#include <cursiv/workspace/DocumentBuilder.hpp>
 #include <cursiv/utils/UriUtils.hpp>
+#include <cursiv/workspace/DocumentBuilder.hpp>
 #include <cursiv/workspace/Documents.hpp>
 #include <cursiv/workspace/IndexManager.hpp>
 #include <xsmp/SharedCoreServices.hpp>
@@ -91,18 +91,20 @@ TEST(
   xsmp::registerXsmpsedServices(*shared);
   auto native = shared->documents->createDocument(
       "file:///sidecar/model.xsmpcat",
-      "catalogue Native\nnamespace n { struct A {} }\n");
+      "catalogue Native\nnamespace n { struct A {} }\n", cursiv::kNoCancel);
   auto mirror = shared->documents->createDocument(
       "xsmp-smp:/sidecar/model.smpcat",
-      "catalogue Mirror\nnamespace n { struct A {} }\n");
+      "catalogue Mirror\nnamespace n { struct A {} }\n", cursiv::kNoCancel);
   auto config = shared->documents->createDocument(
-      "file:///sidecar/nominal.xsmpcfg", "configuration NativeConfiguration\n");
-  auto configMirror =
-      shared->documents->createDocument("xsmp-smp:/sidecar/nominal.smpcfg",
-                                        "configuration MirrorConfiguration\n");
+      "file:///sidecar/nominal.xsmpcfg", "configuration NativeConfiguration\n",
+      cursiv::kNoCancel);
+  auto configMirror = shared->documents->createDocument(
+      "xsmp-smp:/sidecar/nominal.smpcfg", "configuration MirrorConfiguration\n",
+      cursiv::kNoCancel);
   cursiv::Document* documents[] = {native.get(), mirror.get(), config.get(),
                                    configMirror.get()};
-  shared->documentBuilder->build(documents, {.validation = false});
+  shared->documentBuilder->build(documents, cursiv::kNoCancel,
+                                 {.validation = false});
   EXPECT_TRUE(xsmp::hasNativeSidecar(mirror->uri, *shared));
   EXPECT_TRUE(xsmp::hasNativeSidecar(configMirror->uri, *shared));
   EXPECT_FALSE(

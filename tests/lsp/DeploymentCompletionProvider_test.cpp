@@ -478,9 +478,10 @@ TEST(DeploymentCompletionProvider, EachEndOfALinkIsAChoice) {
                     "Field Link"),
             "field link ${1|outValue,Child.outValue|} -> "
             "${2|inValue,Child.inValue|}");
-  EXPECT_EQ(snippet("xsmpsed", "schedule Demo\ntask Main on demo.Root\n{\n <|>\n}\n",
-                    "Field Transfer"),
-            "transfer ${1|outValue|} -> ${2|inValue|}");
+  EXPECT_EQ(
+      snippet("xsmpsed", "schedule Demo\ntask Main on demo.Root\n{\n <|>\n}\n",
+              "Field Transfer"),
+      "transfer ${1|outValue|} -> ${2|inValue|}");
   EXPECT_EQ(snippet("xsmpsed", "schedule Demo\ntask Main\n{\n <|>\n}\n",
                     "Field Transfer"),
             "transfer ${1:output} -> ${2:input}");
@@ -509,7 +510,8 @@ TEST(DeploymentCompletionProvider, TemplateParametersAreNotOfferedAsTypes) {
 
 // What a link offers grows with the members of the instances, not with their
 // pairs, and still follows what is typed.
-TEST(DeploymentCompletionProvider, LinksGrowWithTheMembersAndFollowWhatIsTyped) {
+TEST(DeploymentCompletionProvider,
+     LinksGrowWithTheMembersAndFollowWhatIsTyped) {
   auto world = workspace();
   std::string assembly = "assembly Big\nRoot: demo.Root\n{\n";
   for (auto i = 0; i < 40; ++i)

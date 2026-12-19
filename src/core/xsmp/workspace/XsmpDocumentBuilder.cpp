@@ -10,6 +10,10 @@ namespace xsmp {
 XsmpDocumentBuilder::XsmpDocumentBuilder(XsmpSharedCoreServices& shared)
     : cursiv::DefaultDocumentBuilder(shared), _shared(shared) {}
 
+bool XsmpDocumentBuilder::validationIsLanguageWide() const noexcept {
+  return _shared.contributionCategories.empty();
+}
+
 std::vector<const cursiv::ValidationCategory*>
 XsmpDocumentBuilder::findMissingValidationCategories(
     const cursiv::Document& document, const cursiv::CoreServices& language,

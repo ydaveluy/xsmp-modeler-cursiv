@@ -38,8 +38,7 @@ bool afterClosedBlock(const cursiv::CompletionContext& context) {
 
 // The first token written at or after `offset`, empty if none.
 std::string_view tokenAfter(const cursiv::Cst& cst, cursiv::TextOffset offset) {
-  for (auto id = cst.leafAfter(offset); id < cst.size();
-       id = cst.nextLeaf(id))
+  for (auto id = cst.leafAfter(offset); id < cst.size(); id = cst.nextLeaf(id))
     if (const auto leaf = cst.asLeaf(id); !leaf.hidden && !leaf.recovered)
       return cst.text(leaf.id);
   return {};
@@ -385,15 +384,15 @@ void XsmpcatCompletionProvider::visitReferenceCandidates(
   // The node the member belongs to, where the caret stands inside one.
   const auto* owner = reference.container;
   while (owner
-         && (!owner->type
-             || core.astReflection->referenceIndexOf(owner->type,
-                                                     reference.property)
-                    != reference.reference))
+         && core.astReflection->referenceProperty(owner->type,
+                                                  reference.propertyName())
+                != reference.property)
     owner = owner->parent;
 
   (void)core.scopeProvider->visitScopeEntries(
       reference, [&](const cursiv::AstNodeDescription& candidate) {
-        if (!acceptCandidate(owner, reference.property, candidate)) return true;
+        if (!acceptCandidate(owner, reference.propertyName(), candidate))
+          return true;
         if (!visitor(candidate)) return false;
         // A library's types are also offered by their short name.
         if (!candidate.name.starts_with("Smp.")
@@ -429,9 +428,9 @@ XsmpcatCompletionProvider::createReferenceCompletionItem(
 
   // Inside a definition the item finishes what the type starts.
   const auto is = [&]<class T>(std::string_view property) {
-    return reference.reference
-           == core.astReflection->referenceIndexOf(&cursiv::kAstTypeTag<T>,
-                                                   property);
+    return reference.property
+           == core.astReflection->referenceProperty(&cursiv::kAstTypeTag<T>,
+                                                    property);
   };
 
   // A multiplicity, or the rest of the type, may be written already.
@@ -546,17 +545,15 @@ void XsmpcatCompletionProvider::completionFor(
     const cursiv::CompletionContext& context, const cursiv::NextFeature& next,
     cursiv::CompletionAcceptor accept) const {
   // A keyword the grammar lets a name spell says nothing more of the name.
-  const auto named =
-      next.property == "name"
-      || (next.type
-          && core.astReflection->referenceIndexOf(next.type, next.property)
-                 != cursiv::kNoReference);
+  const bool named =
+      next.property
+      && (next.property->name == "name" || next.property->isReference());
   if (named
       && !lsp.parser->getGrammar().terminalSpellings(next.feature).empty())
     return;
 
   DefaultCompletionProvider::completionFor(context, next, accept);
-  if (next.entered && next.property == "name"
+  if (next.entered && next.propertyName() == "name"
       && cursiv::containerOfType<Enumeration>(context.node()))
     (void)accept(context,
                  createSnippet("Enumeration Literal", "${1:Literal} = ${2:0}",
@@ -591,10 +588,10 @@ void XsmpcatCompletionProvider::completionForKeyword(
 
   std::string body(spec->body);
   if (keyword == "array" || keyword == "using") {
-    body = std::string(keyword) + " ${1:Name} = "
-           + typeChoice(context, &cursiv::kAstTypeTag<ValueType>,
-                        "Smp.Float64", 2)
-           + (keyword == "array" ? "[${3:1}]" : "*");
+    body =
+        std::string(keyword) + " ${1:Name} = "
+        + typeChoice(context, &cursiv::kAstTypeTag<ValueType>, "Smp.Float64", 2)
+        + (keyword == "array" ? "[${3:1}]" : "*");
   } else if (body.empty()) {
     const auto* tag = &cursiv::kAstTypeTag<LanguageType>;
     std::string_view fallback = "Smp.Int32";
@@ -742,8 +739,8 @@ std::vector<::lsp::CompletionItem> XsmpcatCompletionProvider::deduplicateItems(
   NamedElementReference expression;
   expression.type = &cursiv::kAstTypeTag<NamedElementReference>;
   expression.parent = const_cast<cursiv::AstNode*>(valueOwner);
-  cursiv::ReferenceInfo valueScope{
-      .container = &expression, .document = &document, .property = "value"};
+  cursiv::ReferenceInfo valueScope{.container = &expression,
+                                   .document = &document};
   (void)core.scopeProvider->visitScopeEntries(
       valueScope, [&](const cursiv::AstNodeDescription& description) {
         cursiv::throwIfCancelled(token);

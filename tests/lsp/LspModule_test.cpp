@@ -80,7 +80,7 @@ TEST(LspModule, NavigationHoverPrepareReferencesAndRename) {
     const auto& expected = record.get("expected").object();
 
     const auto definition = language.definitionProvider->getDefinition(
-        *input.document, input.position);
+        *input.document, input.position, cursiv::kNoCancel);
     const auto& expectedDefinition = expected.get("textDocument/definition");
     const auto expectedCount =
         expectedDefinition.isArray() ? expectedDefinition.array().size() : 0u;
@@ -98,8 +98,8 @@ TEST(LspModule, NavigationHoverPrepareReferencesAndRename) {
                 coordinates(target.get("originSelectionRange")));
     }
 
-    const auto hover = language.hoverProvider->getHoverContent(*input.document,
-                                                               input.position);
+    const auto hover = language.hoverProvider->getHoverContent(
+        *input.document, input.position, cursiv::kNoCancel);
     const auto& expectedHover = expected.get("textDocument/hover");
     ASSERT_EQ(hover.has_value(), expectedHover.isObject());
     if (hover) {
@@ -111,8 +111,8 @@ TEST(LspModule, NavigationHoverPrepareReferencesAndRename) {
           stringAt(expectedHover.object().get("contents").object(), "value"));
     }
 
-    const auto prepared =
-        language.renameProvider->prepareRename(*input.document, input.position);
+    const auto prepared = language.renameProvider->prepareRename(
+        *input.document, input.position, cursiv::kNoCancel);
     const auto& expectedPrepare = expected.get("textDocument/prepareRename");
     ASSERT_EQ(prepared.has_value(), expectedPrepare.isObject());
     if (prepared)
@@ -120,7 +120,7 @@ TEST(LspModule, NavigationHoverPrepareReferencesAndRename) {
 
     std::vector<std::string> references, expectedReferences;
     for (const auto& location : language.referencesProvider->findReferences(
-             *input.document, input.position, true))
+             *input.document, input.position, true, cursiv::kNoCancel))
       references.push_back(
           locationKey(location.uri.toString(), coordinates(location.range)));
     for (const auto& location : expected.get("textDocument/references").array())
@@ -133,7 +133,7 @@ TEST(LspModule, NavigationHoverPrepareReferencesAndRename) {
 
     // Rename runs last.
     const auto renamed = language.renameProvider->rename(
-        *input.document, input.position, "Renamed");
+        *input.document, input.position, "Renamed", cursiv::kNoCancel);
     const auto& expectedRename = expected.get("textDocument/rename");
     ASSERT_EQ(renamed.has_value(), expectedRename.isObject());
     if (renamed) {
@@ -175,7 +175,8 @@ TEST(LspModule, KeywordHoverMarkdownAcrossLanguages) {
         *document,
         {.line = static_cast<std::uint32_t>(position.get("line").integer()),
          .character =
-             static_cast<std::uint32_t>(position.get("character").integer())});
+             static_cast<std::uint32_t>(position.get("character").integer())},
+        cursiv::kNoCancel);
     ASSERT_TRUE(hover);
     const auto* markup = std::get_if<::lsp::MarkupContent>(&hover->contents);
     ASSERT_NE(markup, nullptr);

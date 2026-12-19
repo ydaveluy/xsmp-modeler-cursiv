@@ -63,9 +63,10 @@ void registerTasMdk(XsmpSharedCoreServices& shared) {
   std::vector<cursiv::Document*> documents{
       shared.documents
           ->createDocument("xsmp:/contributions/tas-mdk.xsmpprofile",
-                           "profile 'tas-mdk'\n")
+                           "profile 'tas-mdk'\n", cursiv::kNoCancel)
           .get()};
-  shared.documentBuilder->build(documents, {.validation = false});
+  shared.documentBuilder->build(documents, cursiv::kNoCancel,
+                                {.validation = false});
 }
 
 }  // namespace xsmp

@@ -21,7 +21,7 @@ std::string renameFirst(xsmp::TestWorkspace& ws, const std::string& text,
       cursiv::toLsp(result.document->textDocument().positionAt(
           static_cast<cursiv::TextOffset>(text.find(symbol))));
   const auto edit = ws.language("xsmpcat").renameProvider->rename(
-      *result.document, position, newName);
+      *result.document, position, newName, cursiv::kNoCancel);
   if (!edit.has_value() || !edit->changes.has_value()
       || edit->changes->empty()) {
     return "<no edit>";
@@ -102,7 +102,7 @@ TEST(XsmpRenameProvider, TemplateParameterWithPlaceholdersIsNotRenamedHalfway) {
   const auto position = cursiv::toLsp(document->textDocument().positionAt(
       static_cast<cursiv::TextOffset>(text.find("Variant"))));
   EXPECT_FALSE(world.language("xsmpasb").renameProvider->rename(
-      *document, position, "Flavor"));
+      *document, position, "Flavor", cursiv::kNoCancel));
 }
 
 TEST(XsmpRenameProvider, UnappliedRenamesPreserveTheDocumentAndOutline) {
@@ -122,8 +122,8 @@ TEST(XsmpRenameProvider, UnappliedRenamesPreserveTheDocumentAndOutline) {
       cursiv::toLsp(document->textDocument().positionAt(text.find("Thing")));
   const auto& language = world.language("xsmpcat");
   for (const std::string name : {"Renamed", "Third"}) {
-    const auto edit =
-        language.renameProvider->rename(*document, position, name);
+    const auto edit = language.renameProvider->rename(*document, position, name,
+                                                      cursiv::kNoCancel);
     ASSERT_TRUE(edit && edit->changes);
     ASSERT_EQ(edit->changes->size(), 1u);
     const auto& edits =
@@ -134,7 +134,8 @@ TEST(XsmpRenameProvider, UnappliedRenamesPreserveTheDocumentAndOutline) {
                   + " {} public model Root { field " + name + " value } }");
     EXPECT_EQ(thing->name, "Thing");
     EXPECT_EQ(document->textDocument().getText(), text);
-    const auto symbols = language.documentSymbolProvider->getSymbols(*document);
+    const auto symbols = language.documentSymbolProvider->getSymbols(
+        *document, cursiv::kNoCancel);
     ASSERT_EQ(symbols.size(), 1u);
     ASSERT_TRUE(symbols[0].children && symbols[0].children->size() == 1);
     const auto& members = symbols[0].children->front().children;

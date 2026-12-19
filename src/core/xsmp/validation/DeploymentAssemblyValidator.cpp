@@ -191,8 +191,7 @@ void checkInterface(const InterfaceLink& link,
           ? occurrenceForModel(root.get(),
                                cursiv::containerOfType<ModelInstance>(&link))
           : occurrenceForBlock(
-                cursiv::containerOfType<ComponentLinkBase>(&link),
-                root.get());
+                cursiv::containerOfType<ComponentLinkBase>(&link), root.get());
 
   if (!context) {
     if (link.backReference && !link.backReference->unsafe)

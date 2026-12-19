@@ -36,25 +36,26 @@ Json diagnostic(const cursiv::Diagnostic& issue,
   JsonObject value{{"severity", static_cast<int>(issue.severity)},
                    {"message", issue.message},
                    {"range", range(document, issue.range)}};
-  if (issue.data)
-    value.insert("data", ::lsp::json::parse(issue.data->toJsonString()));
+  const auto& details = issue.details.read();
+  if (details.data)
+    value.insert("data", ::lsp::json::parse(details.data->toJsonString()));
+  const auto* payloadCode = issue.dataField(cursiv::kDataCode);
   if (issue.code
-      && !(issue.code->isString() && issue.data && issue.data->isObject()
-           && issue.data->object().contains("code")
-           && issue.data->object().at("code").isString()
-           && issue.data->object().at("code").string() == issue.code->string()))
+      && !(payloadCode && payloadCode->isString() && issue.code->isString()
+           && issue.code->string() == payloadCode->string()))
     std::visit([&](const auto& code) { value.insert("code", code); },
                issue.code->value);
-  if (issue.codeDescription)
-    value.insert("codeDescription", *issue.codeDescription);
-  if (!issue.tags.empty()) {
+  if (details.codeDescription)
+    value.insert("codeDescription", *details.codeDescription);
+  if (!details.tags.empty()) {
     JsonArray tags;
-    for (const auto tag : issue.tags) tags.emplace_back(static_cast<int>(tag));
+    for (const auto tag : details.tags)
+      tags.emplace_back(static_cast<int>(tag));
     value.insert("tags", std::move(tags));
   }
-  if (!issue.relatedInformation.empty()) {
+  if (!details.relatedInformation.empty()) {
     JsonArray related;
-    for (const auto& item : issue.relatedInformation) {
+    for (const auto& item : details.relatedInformation) {
       const auto other = shared.documents->getDocument(item.uri);
       related.emplace_back(
           JsonObject{{"uri", item.uri},
@@ -89,13 +90,14 @@ TEST_P(DeploymentValidatorDiagnostics, MatchesTheFullDiagnosticContract) {
   std::vector<cursiv::Document*> documents;
   for (const auto& input : scenario.docs) {
     auto document = shared->documents->createDocument(
-        "file:///cases/" + input.first, input.second);
+        "file:///cases/" + input.first, input.second, cursiv::kNoCancel);
     documents.push_back(document.get());
   }
   const auto target = shared->documents->createDocument(
-      "file:///cases/src/target." + scenario.lang, scenario.text);
+      "file:///cases/src/target." + scenario.lang, scenario.text,
+      cursiv::kNoCancel);
   documents.push_back(target.get());
-  shared->documentBuilder->build(documents);
+  shared->documentBuilder->build(documents, cursiv::kNoCancel);
   ASSERT_TRUE(target->parseResult.accepted);
   auto expected = golden.get("diagnostics").array();
   JsonArray actual;
@@ -156,16 +158,16 @@ TEST_P(DeploymentValidatorCases, MeetsItsExpectations) {
   std::vector<std::shared_ptr<cursiv::Document>> documents;
   for (const auto& input : scenario.docs)
     documents.push_back(shared->documents->createDocument(
-        "file:///cases/" + input.first, input.second));
+        "file:///cases/" + input.first, input.second, cursiv::kNoCancel));
   auto target = shared->documents->createDocument(
-      "file:///cases/src/target." + language, scenario.text);
+      "file:///cases/src/target." + language, scenario.text, cursiv::kNoCancel);
   documents.push_back(target);
   std::vector<cursiv::Document*> raw;
   for (const auto& document : documents) {
     ASSERT_TRUE(document->parseResult.accepted) << document->uri;
     raw.push_back(document.get());
   }
-  shared->documentBuilder->build(raw);
+  shared->documentBuilder->build(raw, cursiv::kNoCancel);
   std::vector<std::string> messages;
   for (const auto& diagnostic : target->diagnostics)
     messages.push_back(diagnostic.message);
@@ -308,12 +310,12 @@ TEST(DeploymentValidator, AStartIndexNeedsTheStandardOf2025) {
   xsmp::registerLanguages(*shared);
   const auto project = shared->documents->createDocument(
       "file:///old/xsmp.project",
-      "project 'Old' using 'ECSS_SMP_2020'\nsource 'src'\n");
+      "project 'Old' using 'ECSS_SMP_2020'\nsource 'src'\n", cursiv::kNoCancel);
   const auto document = shared->documents->createDocument(
       "file:///old/src/c.xsmpcfg",
-      "configuration C\n/M { unsafe a = [2: 3i32] }\n");
+      "configuration C\n/M { unsafe a = [2: 3i32] }\n", cursiv::kNoCancel);
   std::vector<cursiv::Document*> raw{project.get(), document.get()};
-  shared->documentBuilder->build(raw);
+  shared->documentBuilder->build(raw, cursiv::kNoCancel);
   EXPECT_TRUE(DeploymentSemantics::has(
       *document, "StartIndex is only available in ECSS_SMP_2025."));
 }

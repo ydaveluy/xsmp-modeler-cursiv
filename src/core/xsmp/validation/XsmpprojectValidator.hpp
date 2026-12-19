@@ -29,17 +29,11 @@ class XsmpprojectValidator final {
 
 template <typename Services>
 void registerXsmpprojectValidationChecks(Services& services) {
-  using Registry = cursiv::ValidationRegistry;
-  auto& registry = *services.validationRegistry;
-  auto& validator = *services.validator;
-  registry.registerChecks({
-      Registry::makeValidationCheck<&XsmpprojectValidator::checkProject>(
-          validator),
-      Registry::makeValidationCheck<&XsmpprojectValidator::checkProfile>(
-          validator),
-      Registry::makeValidationCheck<&XsmpprojectValidator::checkTool>(
-          validator),
-  });
+  cursiv::ValidationRegistry& registry = *services.validationRegistry;
+  const auto& validator = *services.validator;
+  registry.registerChecks<&XsmpprojectValidator::checkProject,
+                          &XsmpprojectValidator::checkProfile,
+                          &XsmpprojectValidator::checkTool>(validator);
 }
 
 }  // namespace xsmp

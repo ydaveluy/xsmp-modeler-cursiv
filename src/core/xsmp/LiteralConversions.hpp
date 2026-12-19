@@ -179,10 +179,10 @@ inline constexpr auto quoted =
 };
 
 // An integer literal as C++ spells it. A time-suffixed one is written in
-// nanoseconds, with digits grouped by thousands and an `L` suffix, so `5s` reads
-// `5'000'000'000L`. A leading zero means octal, with or without a unit, and the
-// result keeps that base. The digits are multiplied one by one, so any length
-// fits.
+// nanoseconds, with digits grouped by thousands and an `L` suffix, so `5s`
+// reads `5'000'000'000L`. A leading zero means octal, with or without a unit,
+// and the result keeps that base. The digits are multiplied one by one, so any
+// length fits.
 inline std::string integer_value(std::string_view text) {
   // The last digits of these forms could read as a unit: `0xd`.
   if (text.starts_with("0x") || text.starts_with("0X") || text.starts_with("0b")

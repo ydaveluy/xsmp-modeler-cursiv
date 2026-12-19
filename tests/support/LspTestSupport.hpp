@@ -95,7 +95,7 @@ inline std::shared_ptr<cursiv::Document> parse(TestWorkspace& world,
                                        document->textDocument().version() + 1,
                                        std::move(text)));
       const std::string_view changed[] = {uri};
-      shared.documentBuilder->update(changed, {});
+      shared.documentBuilder->update(changed, {}, cursiv::kNoCancel);
       return document;
     }
   }
@@ -111,7 +111,7 @@ inline ::lsp::LSPAny customRequest(const cursiv::LanguageServer& server,
                                    std::string_view method,
                                    const ::lsp::LSPAny& param) {
   for (const auto& [name, handler] : server.customHandlers().requests)
-    if (name == method) return handler(param, {});
+    if (name == method) return handler(param, cursiv::kNoCancel);
   throw std::invalid_argument("No request " + std::string(method));
 }
 

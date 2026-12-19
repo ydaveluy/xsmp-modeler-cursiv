@@ -77,7 +77,7 @@ void DeploymentValidator::checkDocument(const Document& node,
   const auto name = nameOf(&node);
   const auto& language = *node.getDocument()->language;
   (void)language.shared().indexManager->visitByName(
-      name, true, {}, *language.astReflection, [&](const auto& d) {
+      {name, true}, [&](const auto& d) {
         if (d.type && d.type->derivesFrom(&cursiv::kAstTypeTag<Document>)
             && d.node != &node && d.node)
           related.push_back({.uri = d.node->getDocument()->uri,

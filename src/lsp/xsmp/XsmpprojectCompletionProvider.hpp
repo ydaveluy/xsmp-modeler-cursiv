@@ -19,7 +19,7 @@ class XsmpprojectCompletionProvider final
   using DefaultCompletionProvider::DefaultCompletionProvider;
   ::lsp::CompletionList getCompletion(
       const cursiv::Document& document, const ::lsp::CompletionParams& params,
-      const cursiv::CancellationToken& token = {}) const override;
+      const cursiv::CancellationToken& token) const override;
 
  protected:
   using Context = cursiv::CompletionContext;

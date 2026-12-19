@@ -61,7 +61,8 @@ namespace demo {
   std::shared_ptr<cursiv::Document> add(std::string_view path,
                                         std::string text) {
     auto document = shared->documents->createDocument(
-        "file:///semantic/" + std::string(path), std::move(text));
+        "file:///semantic/" + std::string(path), std::move(text),
+        cursiv::kNoCancel);
     documents.push_back(document);
     return document;
   }
@@ -73,7 +74,7 @@ namespace demo {
                         std::move(text));
     std::vector<cursiv::Document*> raw;
     for (auto& item : documents) raw.push_back(item.get());
-    shared->documentBuilder->build(raw);
+    shared->documentBuilder->build(raw, cursiv::kNoCancel);
     EXPECT_TRUE(document->parseResult.accepted);
     return document;
   }

@@ -208,12 +208,14 @@ void loadBuiltinDescriptors(cursiv::SharedCoreServices& shared) {
     documents.push_back(
         shared.documents
             ->createDocument(
-                uri, std::string(tool ? "tool '" : "profile '") + id + "'\n")
+                uri, std::string(tool ? "tool '" : "profile '") + id + "'\n",
+                cursiv::kNoCancel)
             .get());
     for (const auto& registrar : contribution.validations)
       registrar(xsmpShared, contributionCategory(xsmpShared, id));
   }
-  shared.documentBuilder->build(documents, {.validation = false});
+  shared.documentBuilder->build(documents, cursiv::kNoCancel,
+                                {.validation = false});
 }
 
 }  // namespace xsmp

@@ -16,13 +16,14 @@ void loadXsmpcatBuiltins(cursiv::SharedCoreServices& shared) {
     if (!shared.documents->hasDocument(source.uri))
       documents.push_back(shared.documents
                               ->createDocument(std::string(source.uri),
-                                               std::string(source.text))
+                                               std::string(source.text),
+                                               cursiv::kNoCancel)
                               .get());
   }
 
   cursiv::BuildOptions options;
   options.validation = false;  // builtins are trusted; index + link only
-  shared.documentBuilder->build(documents, options);
+  shared.documentBuilder->build(documents, cursiv::kNoCancel, options);
 }
 
 }  // namespace xsmp

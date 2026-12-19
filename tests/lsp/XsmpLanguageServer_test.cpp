@@ -113,7 +113,7 @@ TEST(XsmpLanguageServer, WatchedFilesKeepAnSmpMirrorInStep) {
          .type = type});
     server.didChangeWatchedFiles(params);
     // Served behind the write the notification queued.
-    (void)shared.workspaceLock->read([] {});
+    (void)shared.workspaceLock->read([] {}, cursiv::kNoCancel);
   };
   const auto mirrored = [&] {
     const auto document = shared.documents->getDocument(mirror);

@@ -10,7 +10,7 @@ class XsmpLinker final : public cursiv::DefaultLinker {
   using DefaultLinker::DefaultLinker;
 
   [[nodiscard]] cursiv::LinkingError createLinkingError(
-      const cursiv::ReferenceInfo& reference, cursiv::LinkingFailure why,
+      const cursiv::ReferenceInfo& reference, cursiv::LinkingErrorKind why,
       const cursiv::AstNodeDescription* targetDescription) const override;
 };
 

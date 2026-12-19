@@ -232,10 +232,11 @@ struct DeploymentRules : CommonRules {
 
   struct FloatValue : rule<assign<&xsmp::FloatValue::value>(ref<FLOAT>)> {};
 
-  struct Char8Value : rule<assign<&xsmp::Char8Value::value>(ref<DecodedChar>)> {};
-
-  struct String8Value : rule<assign<&xsmp::String8Value::value>(ref<DecodedString>)> {
+  struct Char8Value : rule<assign<&xsmp::Char8Value::value>(ref<DecodedChar>)> {
   };
+
+  struct String8Value
+      : rule<assign<&xsmp::String8Value::value>(ref<DecodedString>)> {};
 
   struct DurationValue
       : rule<assign<&xsmp::DurationValue::value>(ref<DURATION_STRING>)> {};

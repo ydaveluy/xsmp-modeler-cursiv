@@ -24,9 +24,8 @@ void DeploymentDocumentValidator::processLinkingErrors(
   std::vector<cursiv::TextRange> optional;
   if (document.parseResult.references)
     document.parseResult.references->visitUnresolved(
-        document.parseResult.cst(),
-        [&](cursiv::RefState, cursiv::TextOffset begin, cursiv::TextOffset end,
-            const ReferenceInfo& reference) {
+        [&](cursiv::LinkingErrorKind, cursiv::TextOffset begin,
+            cursiv::TextOffset end, const ReferenceInfo& reference) {
           if (isOptionalPathReference(reference))
             optional.push_back({.begin = begin, .end = end});
         });

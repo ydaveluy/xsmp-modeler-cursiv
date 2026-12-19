@@ -42,43 +42,20 @@ class XsmpsedValidator final : public DeploymentValidator {
 
 template <typename Services>
 void registerXsmpsedValidationChecks(Services& services) {
-  using Registry = cursiv::ValidationRegistry;
-  auto& registry = *services.validationRegistry;
-  auto& validator = *services.validator;
-  registry.registerChecks({
-      Registry::makeValidationCheck<&XsmpsedValidator::checkPath>(validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkIntValue>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkFloatValue>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkChar8Value>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkInt32Parameter>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkStringParameter>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkSchedule>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkTask>(validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkMissionEvent>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkSimulationEvent>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkEpochEvent>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkZuluEvent>(
-          validator),
-      Registry::makeValidationCheck<
-          &XsmpsedValidator::checkGlobalEventTriggeredEvent>(validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkCallOperation>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkSetProperty>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkExecuteTask>(
-          validator),
-      Registry::makeValidationCheck<&XsmpsedValidator::checkTransfer>(
-          validator),
-  });
+  cursiv::ValidationRegistry& registry = *services.validationRegistry;
+  const auto& validator = *services.validator;
+  registry.registerChecks<
+      &XsmpsedValidator::checkPath, &XsmpsedValidator::checkIntValue,
+      &XsmpsedValidator::checkFloatValue, &XsmpsedValidator::checkChar8Value,
+      &XsmpsedValidator::checkInt32Parameter,
+      &XsmpsedValidator::checkStringParameter, &XsmpsedValidator::checkSchedule,
+      &XsmpsedValidator::checkTask, &XsmpsedValidator::checkMissionEvent,
+      &XsmpsedValidator::checkSimulationEvent,
+      &XsmpsedValidator::checkEpochEvent, &XsmpsedValidator::checkZuluEvent,
+      &XsmpsedValidator::checkGlobalEventTriggeredEvent,
+      &XsmpsedValidator::checkCallOperation,
+      &XsmpsedValidator::checkSetProperty, &XsmpsedValidator::checkExecuteTask,
+      &XsmpsedValidator::checkTransfer>(validator);
 }
 
 }  // namespace xsmp

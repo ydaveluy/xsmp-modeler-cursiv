@@ -105,7 +105,7 @@ void checkOutputFile(const Document& root, cursiv::ValidationAcceptor& accept) {
   std::vector<cursiv::DiagnosticRelatedInformation> related;
   // A mirror writes as the native file of its kind would.
   const auto name = nativeFileName(document->uri);
-  for (const auto& other : shared->documents->all()) {
+  shared->documents->visit([&](const auto& other) {
     const auto* otherRoot =
         cursiv::ast_cast<const Document>(other->parseResult.value);
     if (other.get() != document && otherRoot
@@ -115,7 +115,7 @@ void checkOutputFile(const Document& root, cursiv::ValidationAcceptor& accept) {
       related.push_back({.uri = other->uri,
                          .message = std::string(name),
                          .range = rangeForFeature(*otherRoot, "name")});
-  }
+  });
   if (!related.empty())
     accept
         .error(root,
@@ -137,49 +137,48 @@ void XsmpDocumentValidator::processLinkingErrors(
   const auto* references = document.parseResult.references.get();
   if (!references) return;
 
-  references->visitUnresolved(
-      document.parseResult.cst(),
-      [&](cursiv::RefState why, cursiv::TextOffset, cursiv::TextOffset,
-          const cursiv::ReferenceInfo& site) {
-        cursiv::throwIfCancelled(token);
-        auto& diagnostic = diagnostics.at(at++);
-        // A name that exists but is not of the kind this site accepts.
-        const auto* wanted = services.astReflection->referenceNarrowTarget(
-            site.reference, site.narrow);
-        if (wanted && why == cursiv::RefState::ErrorNotFound) {
-          auto broad = site;
-          broad.narrow = cursiv::kNoNarrow;
-          if (const auto* found = services.scopeProvider->getScopeEntry(
-                  broad, site.referenceText)) {
-            diagnostic.message = "'" + std::string(site.referenceText) + "' ("
-                                 + std::string(found->type->name)
-                                 + ") cannot be used here: expected "
-                                 + std::string(wanted->name) + ".";
-            diagnostic.data.reset();
-            return;
-          }
-        }
+  references->visitUnresolved([&](cursiv::LinkingErrorKind why,
+                                  cursiv::TextOffset, cursiv::TextOffset,
+                                  const cursiv::ReferenceInfo& site) {
+    cursiv::throwIfCancelled(token);
+    auto& diagnostic = diagnostics.at(at++);
+    // A name that exists but is not of the kind this site accepts.
+    const auto types = site.filter().types;
+    if (site.narrow != nullptr && types.size() == 1
+        && why == cursiv::LinkingErrorKind::NotFound) {
+      auto broad = site;
+      broad.narrow = nullptr;
+      if (const auto* found = services.scopeProvider->getScopeEntry(
+              broad, site.referenceText)) {
+        diagnostic.message = "'" + std::string(site.referenceText) + "' ("
+                             + std::string(found->type->name)
+                             + ") cannot be used here: expected "
+                             + std::string(types.front()->name) + ".";
+        diagnostic.details.edit().data.reset();
+        return;
+      }
+    }
 
-        // A name that only misses a dependency of the project.
-        if (const auto* shared =
-                dynamic_cast<const XsmpSharedCoreServices*>(&services.shared());
-            shared && shared->projectManager
-            && why == cursiv::RefState::ErrorNotFound) {
-          const Project* project = nullptr;
-          (void)shared->indexManager->visitByName(
-              site.referenceText, true, {}, *services.astReflection,
-              [&](const cursiv::AstNodeDescription& candidate) {
-                if (candidate.node)
-                  if (const auto* home = candidate.node->getDocument())
-                    project = shared->projectManager->getProject(*home);
-                return !project;
-              });
-          if (project)
-            diagnostic.message += " It is defined in project '"
-                                  + std::string(project->name)
-                                  + "': add it as a dependency.";
-        }
-      });
+    // A name that only misses a dependency of the project.
+    if (const auto* shared =
+            dynamic_cast<const XsmpSharedCoreServices*>(&services.shared());
+        shared && shared->projectManager
+        && why == cursiv::LinkingErrorKind::NotFound) {
+      const Project* project = nullptr;
+      (void)shared->indexManager->visitByName(
+          {site.referenceText, true},
+          [&](const cursiv::AstNodeDescription& candidate) {
+            if (candidate.node)
+              if (const auto* home = candidate.node->getDocument())
+                project = shared->projectManager->getProject(*home);
+            return !project;
+          });
+      if (project)
+        diagnostic.message += " It is defined in project '"
+                              + std::string(project->name)
+                              + "': add it as a dependency.";
+    }
+  });
 }
 
 }  // namespace xsmp

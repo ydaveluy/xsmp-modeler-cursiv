@@ -27,13 +27,11 @@ class XsmpcatScopeComputation : public cursiv::DefaultScopeComputation {
 
   [[nodiscard]] std::vector<cursiv::AstNodeDescription> collectExportedSymbols(
       const cursiv::Document& document,
-      const cursiv::CancellationToken& cancelToken =
-          cursiv::kNoCancel) const override;
+      const cursiv::CancellationToken& cancelToken) const override;
 
   [[nodiscard]] cursiv::LocalSymbols collectLocalSymbols(
       const cursiv::Document& document,
-      const cursiv::CancellationToken& cancelToken =
-          cursiv::kNoCancel) const override;
+      const cursiv::CancellationToken& cancelToken) const override;
 
  private:
   // The exports of one namespace and everything under it, each already dotted.
@@ -52,7 +50,7 @@ class XsmpcatScopeComputation : public cursiv::DefaultScopeComputation {
   // level: the caller prefixes with the namespace's own name. The dotted forms
   // are added to `ns` itself on the way through, so a sibling sees them too.
   [[nodiscard]] std::vector<cursiv::AstNodeDescription> qualifyInto(
-      Namespace& ns, cursiv::LocalSymbols& symbols,
+      Namespace& ns, cursiv::LocalSymbols::Builder& symbols,
       const cursiv::Document& document,
       const cursiv::CancellationToken& cancelToken) const;
 };

@@ -41,10 +41,11 @@ namespace nested
 std::shared_ptr<cursiv::Document> parseSample(
     xsmp::XsmpSharedCoreServices& shared) {
   shared.serviceRegistry->registerServices(xsmp::createXsmpcatServices(shared));
-  auto document = shared.documents->createDocument("file:///sample.xsmpcat",
-                                                   std::string(kSample));
+  auto document = shared.documents->createDocument(
+      "file:///sample.xsmpcat", std::string(kSample), cursiv::kNoCancel);
   auto* raw = document.get();
-  shared.documentBuilder->build(std::span(&raw, 1), {.validation = false});
+  shared.documentBuilder->build(std::span(&raw, 1), cursiv::kNoCancel,
+                                {.validation = false});
   return document;
 }
 
@@ -147,10 +148,11 @@ TEST(XsmpcatGrammar, RangesFollowANumberWithNoBlank) {
            "catalogue C namespace n { float F in 0.<.<1.e1 }",
        }) {
     SCOPED_TRACE(text);
-    EXPECT_TRUE(parser.parse(text).diagnostics.empty());
+    EXPECT_TRUE(parser.parse(text, cursiv::kNoCancel).diagnostics.empty());
   }
   const auto result = parser.parse(
-      "catalogue C namespace n { struct S { constant Smp.Float64 c = 1. } }");
+      "catalogue C namespace n { struct S { constant Smp.Float64 c = 1. } }",
+      cursiv::kNoCancel);
   EXPECT_TRUE(result.diagnostics.empty());
   auto found = false;
   for (const auto* node : result.nodes())
@@ -169,7 +171,7 @@ TEST(XsmpcatGrammar, DigitSeparatorsStandBetweenDigits) {
         "catalogue Separators namespace digits { class Values { "
         "constant Float64 value = "
         + std::string(literal) + " } }";
-    return parser.parse(text).diagnostics.empty();
+    return parser.parse(text, cursiv::kNoCancel).diagnostics.empty();
   };
   for (const auto* literal :
        {"1''2",   "12'",    "0''7", "07'",    "0x1''a", "0x1a'", "0x'a",

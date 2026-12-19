@@ -110,7 +110,7 @@ Json generateProjects(XsmpSharedServices& shared, std::string_view uri,
                 JsonObject{{"projectName", projectName}, {"errorCount", 1}});
             return;
           }
-          const auto report = generateProject(shared, *project, {}, token);
+          const auto report = generateProject(shared, *project, token);
           const auto append = [&](std::string_view key, JsonArray& target) {
             for (const auto& value : report.object().get(key).array())
               target.push_back(value);
@@ -139,11 +139,13 @@ Json importSmp(const XsmpSharedServices& shared, const Json& param) {
     throw std::invalid_argument("An SMP source URI is required");
 
   ImportOptions options;
-  (void)shared.workspaceLock->read([&] {
-    for (const auto& folder : shared.workspaceManager->workspaceFolders())
-      if (const auto path = cursiv::fileUriToPath(folder.uri))
-        options.searchRoots.emplace_back(*path);
-  });
+  (void)shared.workspaceLock->read(
+      [&] {
+        for (const auto& folder : shared.workspaceManager->workspaceFolders())
+          if (const auto path = cursiv::fileUriToPath(folder.uri))
+            options.searchRoots.emplace_back(*path);
+      },
+      cursiv::kNoCancel);
 
   const auto imported =
       importFile(pathOf(input), output.empty() ? fs::path{} : pathOf(output),
@@ -170,7 +172,8 @@ void createProjectFrom(const XsmpSharedServices& shared, const Json& param) {
   if (const auto* values = request.find("promptValues"))
     context.promptValues = *values;
   (void)shared.workspaceLock->read(
-      [&] { createProject(registry(shared), std::move(context)); });
+      [&] { createProject(registry(shared), std::move(context)); },
+      cursiv::kNoCancel);
 }
 
 }  // namespace
@@ -225,7 +228,8 @@ void XsmpLanguageServer::registerRequests() {
            Json result;
            const auto kind = param.isString() ? param.string() : std::string{};
            (void)_shared.workspaceLock->read(
-               [&] { result = registry(_shared).summaries(kind); });
+               [&] { result = registry(_shared).summaries(kind); },
+               cursiv::kNoCancel);
            return result;
          });
 
@@ -237,41 +241,45 @@ void XsmpLanguageServer::registerRequests() {
         const auto& request = param.object();
         const auto tools = stringsAt(request, "selectedToolIds");
         Json result;
-        (void)_shared.workspaceLock->read([&] {
-          result = registry(_shared).wizardPrompts(
-              stringAt(request, "selectedProfileId"), tools);
-        });
+        (void)_shared.workspaceLock->read(
+            [&] {
+              result = registry(_shared).wizardPrompts(
+                  stringAt(request, "selectedProfileId"), tools);
+            },
+            cursiv::kNoCancel);
         return result;
       });
 
-  accept("xsmp/registerContributions",
-         [this](const Json& param, const cursiv::CancellationToken&) {
-           // One entry alone reaches here without its array.
-           const auto entries =
-               param.isArray() ? param : Json(JsonArray{param});
-           Json report;
-           // Deleting the placeholders builds, which allows immediate reads; a
-           // registration resets every document, so it takes its own write.
-           std::vector<std::string> placeholders;
-           (void)_shared.workspaceLock->read([&] {
-             placeholders = registry(_shared).placeholders(_shared, entries);
-           });
-           if (!placeholders.empty())
-             _shared.workspaceLock->write(
-                 [&](const cursiv::CancellationToken&) {
-                   const std::vector<std::string_view> deleted(
-                       placeholders.begin(), placeholders.end());
-                   _shared.documentBuilder->update({}, deleted);
-                 },
-                 cursiv::WorkspaceLock::WriteMode::Protected);
-           _shared.workspaceLock->write(
-               [&](const cursiv::CancellationToken&) {
-                 report = registry(_shared).registerManifestEntries(_shared,
-                                                                    entries);
-               },
-               cursiv::WorkspaceLock::WriteMode::Protected);
-           return report;
-         });
+  accept(
+      "xsmp/registerContributions",
+      [this](const Json& param, const cursiv::CancellationToken&) {
+        // One entry alone reaches here without its array.
+        const auto entries = param.isArray() ? param : Json(JsonArray{param});
+        Json report;
+        // Deleting the placeholders builds, which allows immediate reads; a
+        // registration resets every document, so it takes its own write.
+        std::vector<std::string> placeholders;
+        (void)_shared.workspaceLock->read(
+            [&] {
+              placeholders = registry(_shared).placeholders(_shared, entries);
+            },
+            cursiv::kNoCancel);
+        if (!placeholders.empty())
+          _shared.workspaceLock->write(
+              [&](const cursiv::CancellationToken&) {
+                const std::vector<std::string_view> deleted(
+                    placeholders.begin(), placeholders.end());
+                _shared.documentBuilder->update({}, deleted, cursiv::kNoCancel);
+              },
+              cursiv::WorkspaceLock::WriteMode::Protected);
+        _shared.workspaceLock->write(
+            [&](const cursiv::CancellationToken&) {
+              report =
+                  registry(_shared).registerManifestEntries(_shared, entries);
+            },
+            cursiv::WorkspaceLock::WriteMode::Protected);
+        return report;
+      });
 }
 
 ::lsp::InitializeResult XsmpLanguageServer::initialize(

@@ -14,8 +14,8 @@
 #include <xsmp/ast.hpp>
 
 #include "Contributions.hpp"
-#include "Json.hpp"
 #include "Extension.hpp"
+#include "Json.hpp"
 
 namespace xsmp {
 
@@ -144,11 +144,8 @@ std::vector<std::filesystem::path> packageLibraries(
     try {
       const auto root = std::filesystem::absolute(package).lexically_normal();
       const auto metadata = ::lsp::json::parse(readText(root / "package.json"));
-      for (const auto& entry : metadata.object()
-                                   .get("contributes")
-                                   .object()
-                                   .get("xsmp")
-                                   .array())
+      for (const auto& entry :
+           metadata.object().get("contributes").object().get("xsmp").array())
         if (entry.isObject())
           paths.push_back(packagePath(root, packageHandler(entry.object())));
     } catch (const std::exception&) {
@@ -249,8 +246,8 @@ Json Registry::registerManifestEntries(XsmpSharedCoreServices& shared,
       const auto descriptorPath = packagePath(root, descriptorName);
       const auto uri =
           documentUri(extension, descriptorPath.lexically_relative(root));
-      auto descriptor =
-          shared.documentFactory->fromString(readText(descriptorPath), uri);
+      auto descriptor = shared.documentFactory->fromString(
+          readText(descriptorPath), uri, cursiv::kNoCancel);
       if (!descriptor->parseResult.accepted)
         throw std::invalid_argument("Invalid contribution descriptor: "
                                     + descriptorPath.string());
@@ -316,8 +313,8 @@ Json Registry::registerManifestEntries(XsmpSharedCoreServices& shared,
       // The documents the contribution brings.
       std::vector<std::shared_ptr<cursiv::Document>> payloads;
       for (const auto& [path, uri] : builtinFiles(entry, extension, root))
-        payloads.push_back(
-            shared.documentFactory->fromString(readText(path), uri));
+        payloads.push_back(shared.documentFactory->fromString(
+            readText(path), uri, cursiv::kNoCancel));
 
       phase = "validation";
       for (const auto& registrar : contribution.validations)
@@ -367,7 +364,8 @@ Json Registry::registerManifestEntries(XsmpSharedCoreServices& shared,
     std::vector<cursiv::Document*> documents;
     for (const auto& document : shared.documents->all())
       documents.push_back(document.get());
-    shared.documentBuilder->build(documents, {.validation = true});
+    shared.documentBuilder->build(documents, cursiv::kNoCancel,
+                                  {.validation = true});
   }
 
   return JsonObject{{"registered", std::move(registered)},

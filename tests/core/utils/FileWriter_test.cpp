@@ -222,8 +222,7 @@ TEST(GeneratedFiles, AStaleFileThatStaysFailsTheCleaning) {
   (void)project.scratch.write("src-gen/other.cpp", "stale");
   const auto locked = project.folder / "locked";
   std::error_code error;
-  fs::permissions(locked, fs::perms::owner_read | fs::perms::owner_exec,
-                  error);
+  fs::permissions(locked, fs::perms::owner_read | fs::perms::owner_exec, error);
   if (error) GTEST_SKIP() << "No permissions here: " << error.message();
   fs::remove(locked / "stale.cpp", error);
   if (!error) GTEST_SKIP() << "This user can remove from a read-only folder";

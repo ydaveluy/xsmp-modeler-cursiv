@@ -14,7 +14,6 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
-#include <variant>
 #include <vector>
 #include <xsmp/ast.hpp>
 #include <xsmp/utils/XsmpDocumentation.hpp>
@@ -160,7 +159,7 @@ class XsmpcatValidator final {
   void visitSameName(
       const NamedElement& element,
       cursiv::FunctionRef<void(const cursiv::AstNode&,
-                                const cursiv::AstNodeDescription&)>
+                               const cursiv::AstNodeDescription&)>
           visitor) const;
 
   // The SMP standard revision in effect for `node`'s document: its owning
@@ -243,8 +242,7 @@ class XsmpcatValidator final {
 
   // Read once per build, when validation first asks, and emptied when the next
   // build is announced.
-  cursiv::WorkspaceCache<std::monostate, std::shared_ptr<const WorkspaceFacts>>
-      _workspaceFacts;
+  cursiv::WorkspaceCache<std::shared_ptr<const WorkspaceFacts>> _workspaceFacts;
   mutable std::mutex _workspaceFactsMutex;
 
   // Read once per parse of the document of the AttributeType.
@@ -253,85 +251,35 @@ class XsmpcatValidator final {
       _attributeTypeDocs;
 
   // Emptied when a build is announced, as the workspace facts.
-  cursiv::WorkspaceCache<std::monostate, std::shared_ptr<TypeGraphs>>
-      _typeGraphs;
+  cursiv::WorkspaceCache<std::shared_ptr<TypeGraphs>> _typeGraphs;
 };
 
 template <typename Services>
 void registerXsmpcatValidationChecks(Services& services) {
-  using Registry = cursiv::ValidationRegistry;
-  auto& registry = *services.validationRegistry;
-  auto& validator = *services.validator;
-  registry.registerChecks({
-      Registry::makeValidationCheck<&XsmpcatValidator::checkNamedElement>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkEnumeration>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkInteger>(validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkFloat>(validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkConstant>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkStringType>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkArrayType>(
-          validator),
-      // `Class`/`Exception` are C++ subtypes of `Structure` (field/member
-      // reuse) and cursiv's reflection wires a real `Class`/`Exception` →
-      // `Structure` edge for that C++ relationship (even though the grammar
-      // never nests one rule inside the other) — so the plain
-      // `makeValidationCheck` form would ALSO dispatch this check to
-      // `Class`/`Exception`, duplicating `checkClass`'s own diagnostics and
-      // misapplying `Structure`'s narrower member-modifier rules. `Structure`
-      // is exclusively for a literal `struct`; `Class`/`Exception` are owned
-      // by `checkClass`. Use `makeExactValidationCheck` to opt out of subtype
-      // dispatch.
-      Registry::makeExactValidationCheck<&XsmpcatValidator::checkStructure>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkClass>(validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkInterface>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkComponent>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkNamespace>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkCatalogue>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkService>(validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkField>(validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkProperty>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkAssociation>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkContainer>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkReference>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkEventSink>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkEventSource>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkValueReference>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkEventType>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkAttributeType>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkNativeType>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkPrimitiveType>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkType>(validator),
-      Registry::makeValidationCheck<
-          &XsmpcatValidator::checkNamedElementWithMultiplicity>(validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkOperation>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkParameter>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkReturnParameter>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcatValidator::checkEntryPoint>(
-          validator),
-  });
+  cursiv::ValidationRegistry& registry = *services.validationRegistry;
+  const auto& validator = *services.validator;
+  registry.registerChecks<
+      &XsmpcatValidator::checkNamedElement, &XsmpcatValidator::checkEnumeration,
+      &XsmpcatValidator::checkInteger, &XsmpcatValidator::checkFloat,
+      &XsmpcatValidator::checkConstant, &XsmpcatValidator::checkStringType,
+      &XsmpcatValidator::checkArrayType>(validator);
+  // Class and Exception inherit Structure and use checkClass.
+  registry.registerExactChecks<&XsmpcatValidator::checkStructure>(validator);
+  registry.registerChecks<
+      &XsmpcatValidator::checkClass, &XsmpcatValidator::checkInterface,
+      &XsmpcatValidator::checkComponent, &XsmpcatValidator::checkNamespace,
+      &XsmpcatValidator::checkCatalogue, &XsmpcatValidator::checkService,
+      &XsmpcatValidator::checkField, &XsmpcatValidator::checkProperty,
+      &XsmpcatValidator::checkAssociation, &XsmpcatValidator::checkContainer,
+      &XsmpcatValidator::checkReference, &XsmpcatValidator::checkEventSink,
+      &XsmpcatValidator::checkEventSource,
+      &XsmpcatValidator::checkValueReference, &XsmpcatValidator::checkEventType,
+      &XsmpcatValidator::checkAttributeType, &XsmpcatValidator::checkNativeType,
+      &XsmpcatValidator::checkPrimitiveType, &XsmpcatValidator::checkType,
+      &XsmpcatValidator::checkNamedElementWithMultiplicity,
+      &XsmpcatValidator::checkOperation, &XsmpcatValidator::checkParameter,
+      &XsmpcatValidator::checkReturnParameter,
+      &XsmpcatValidator::checkEntryPoint>(validator);
 }
 
 }  // namespace xsmp

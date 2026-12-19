@@ -16,12 +16,12 @@ class XsmpDeploymentReferences final : public cursiv::DefaultReferences {
   using DefaultReferences::DefaultReferences;
   cursiv::Declaration findDeclarations(
       const cursiv::Document&, cursiv::TextOffset,
-      const cursiv::CancellationToken& = {}) const override;
+      const cursiv::CancellationToken&) const override;
 
   std::vector<cursiv::ReferenceDescription> findReferences(
       std::span<const cursiv::AstNode* const>,
       const cursiv::FindReferencesOptions&,
-      const cursiv::CancellationToken& = {}) const override;
+      const cursiv::CancellationToken&) const override;
 };
 
 // Go to definition in the deployment languages. On top of the default: each
@@ -33,7 +33,7 @@ class XsmpDefinitionProvider final : public cursiv::DefaultDefinitionProvider {
 
   std::optional<std::vector<::lsp::LocationLink>> getDefinition(
       const cursiv::Document&, ::lsp::Position,
-      const cursiv::CancellationToken& = {}) const override;
+      const cursiv::CancellationToken&) const override;
 };
 
 // Go to type definition in catalogues: where the caret stands on a type, its
@@ -47,7 +47,7 @@ class XsmpcatTypeDefinitionProvider final
 
   std::optional<std::vector<::lsp::LocationLink>> getTypeDefinition(
       const cursiv::Document&, ::lsp::Position,
-      const cursiv::CancellationToken& = {}) const override;
+      const cursiv::CancellationToken&) const override;
 
  private:
   const cursiv::CoreServices& services;

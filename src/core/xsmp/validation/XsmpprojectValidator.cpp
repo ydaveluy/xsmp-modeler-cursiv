@@ -1,8 +1,8 @@
 #include <algorithm>
-#include <cursiv/validation/Diagnostic.hpp>
 #include <cursiv/services/SharedCoreServices.hpp>
 #include <cursiv/syntax-tree/AstNode.hpp>
 #include <cursiv/utils/UriUtils.hpp>
+#include <cursiv/validation/Diagnostic.hpp>
 #include <cursiv/workspace/Document.hpp>
 #include <cursiv/workspace/Documents.hpp>
 #include <cursiv/workspace/FileSystemProvider.hpp>
@@ -97,7 +97,7 @@ void XsmpprojectValidator::checkProject(const Project& project,
     // segment and document URI).
     std::vector<cursiv::DiagnosticRelatedInformation> related;
     (void)_services.shared().indexManager->visitByName(
-        project.name, true, {}, *_services.astReflection,
+        {project.name, true},
         [&](const cursiv::AstNodeDescription& description) {
           if (!description.type
               || !description.type->derivesFrom(&cursiv::kAstTypeTag<Project>))

@@ -196,9 +196,8 @@ std::vector<const T*> dependencyOrder(const std::vector<const T*>& items,
 
   std::vector<const T*> result;
   result.reserve(items.size());
-  std::ranges::copy_if(items, std::back_inserter(result), [&](const T* item) {
-    return waitingFor[item] == 0;
-  });
+  std::ranges::copy_if(items, std::back_inserter(result),
+                       [&](const T* item) { return waitingFor[item] == 0; });
   // The result is also the queue of the items to release dependents of.
   for (std::size_t next = 0; next < result.size(); ++next)
     if (const auto found = dependents.find(result[next]);
@@ -444,27 +443,26 @@ std::vector<const Constant*> CppGenerator::sortedConstants(
       constants.push_back(constant);
     }
   }
-  return dependencyOrder<Constant>(
-      constants, [](const Constant& constant) {
-        std::vector<const Constant*> dependencies;
-        if (constant.value == nullptr) {
-          return dependencies;
-        }
-        const auto add = [&](const NamedElementReference& reference) {
-          if (const auto* dependency = reference.value.get<Constant>()) {
-            dependencies.push_back(dependency);
-          }
-        };
-        if (const auto* root =
-                cursiv::ast_cast<const NamedElementReference>(constant.value)) {
-          add(*root);
-        }
-        for (const auto* reference :
-             allContent<NamedElementReference>(*constant.value)) {
-          add(*reference);
-        }
-        return dependencies;
-      });
+  return dependencyOrder<Constant>(constants, [](const Constant& constant) {
+    std::vector<const Constant*> dependencies;
+    if (constant.value == nullptr) {
+      return dependencies;
+    }
+    const auto add = [&](const NamedElementReference& reference) {
+      if (const auto* dependency = reference.value.get<Constant>()) {
+        dependencies.push_back(dependency);
+      }
+    };
+    if (const auto* root =
+            cursiv::ast_cast<const NamedElementReference>(constant.value)) {
+      add(*root);
+    }
+    for (const auto* reference :
+         allContent<NamedElementReference>(*constant.value)) {
+      add(*reference);
+    }
+    return dependencies;
+  });
 }
 
 void CppGenerator::registerType(cursiv::TextBuilder& out,

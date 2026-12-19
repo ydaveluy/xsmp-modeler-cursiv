@@ -56,12 +56,12 @@ TEST(XsmpcatTypeHierarchyProvider, SupertypesAndSubtypes) {
   prepareDerived.position = positionOf("IDerived");
   const auto derivedItems =
       ws.language("xsmpcat").typeHierarchyProvider->prepareTypeHierarchy(
-          *result.document, prepareDerived.position);
+          *result.document, prepareDerived.position, cursiv::kNoCancel);
   ASSERT_EQ(derivedItems.size(), 1U);
   ::lsp::TypeHierarchySupertypesParams supertypesParams{};
   supertypesParams.item = derivedItems.front();
   EXPECT_TRUE(hasItem(ws.language("xsmpcat").typeHierarchyProvider->supertypes(
-                          supertypesParams.item),
+                          supertypesParams.item, cursiv::kNoCancel),
                       "IBase"));
 
   // Subtypes of IBase -> IDerived.
@@ -70,12 +70,12 @@ TEST(XsmpcatTypeHierarchyProvider, SupertypesAndSubtypes) {
   prepareBase.position = positionOf("IBase {");
   const auto baseItems =
       ws.language("xsmpcat").typeHierarchyProvider->prepareTypeHierarchy(
-          *result.document, prepareBase.position);
+          *result.document, prepareBase.position, cursiv::kNoCancel);
   ASSERT_EQ(baseItems.size(), 1U);
   ::lsp::TypeHierarchySubtypesParams subtypesParams{};
   subtypesParams.item = baseItems.front();
   EXPECT_TRUE(hasItem(ws.language("xsmpcat").typeHierarchyProvider->subtypes(
-                          subtypesParams.item),
+                          subtypesParams.item, cursiv::kNoCancel),
                       "IDerived"));
 }
 
@@ -94,7 +94,8 @@ TEST(XsmpcatTypeHierarchyProvider, NumericBasesKindsDetailsAndDeprecatedTags) {
     return ws.language("xsmpcat").typeHierarchyProvider->prepareTypeHierarchy(
         *result.document,
         cursiv::toLsp(result.document->textDocument().positionAt(
-            static_cast<cursiv::TextOffset>(text.find(needle)))));
+            static_cast<cursiv::TextOffset>(text.find(needle)))),
+        cursiv::kNoCancel);
   };
   const auto count = prepare("Count");
   ASSERT_EQ(count.size(), 1U);
@@ -103,21 +104,21 @@ TEST(XsmpcatTypeHierarchyProvider, NumericBasesKindsDetailsAndDeprecatedTags) {
   ASSERT_TRUE(count.front().tags);
   ASSERT_EQ(count.front().tags->size(), 1U);
   EXPECT_EQ(count.front().tags->front(), ::lsp::SymbolTag::Deprecated);
-  EXPECT_TRUE(hasItem(
-      ws.language("xsmpcat").typeHierarchyProvider->supertypes(count.front()),
-      "Int32"));
+  EXPECT_TRUE(hasItem(ws.language("xsmpcat").typeHierarchyProvider->supertypes(
+                          count.front(), cursiv::kNoCancel),
+                      "Int32"));
   const auto ratio = prepare("Ratio");
   ASSERT_EQ(ratio.size(), 1U);
   EXPECT_EQ(ratio.front().kind, ::lsp::SymbolKind::Number);
   EXPECT_EQ(ratio.front().detail, "Float64");
   EXPECT_FALSE(ratio.front().tags);
-  EXPECT_TRUE(hasItem(
-      ws.language("xsmpcat").typeHierarchyProvider->supertypes(ratio.front()),
-      "Float64"));
+  EXPECT_TRUE(hasItem(ws.language("xsmpcat").typeHierarchyProvider->supertypes(
+                          ratio.front(), cursiv::kNoCancel),
+                      "Float64"));
   const auto primitive = prepare("Int32");
   ASSERT_EQ(primitive.size(), 1U);
-  const auto children =
-      ws.language("xsmpcat").typeHierarchyProvider->subtypes(primitive.front());
+  const auto children = ws.language("xsmpcat").typeHierarchyProvider->subtypes(
+      primitive.front(), cursiv::kNoCancel);
   ASSERT_EQ(children.size(), 1U);
   EXPECT_EQ(children.front().name, "Count");
   EXPECT_EQ(children.front().kind, ::lsp::SymbolKind::Number);
@@ -143,11 +144,14 @@ TEST(XsmpcatTypeHierarchyProvider,
                             std::vector<std::string> expected) {
     const auto items = provider.prepareTypeHierarchy(
         *document,
-        cursiv::toLsp(document->textDocument().positionAt(text.find(needle))));
+        cursiv::toLsp(document->textDocument().positionAt(text.find(needle))),
+        cursiv::kNoCancel);
     ASSERT_EQ(items.size(), 1u);
     std::vector<std::string> names;
-    for (const auto& child : provider.subtypes(items.front())) {
-      EXPECT_TRUE(hasItem(provider.supertypes(child), items.front().name));
+    for (const auto& child :
+         provider.subtypes(items.front(), cursiv::kNoCancel)) {
+      EXPECT_TRUE(hasItem(provider.supertypes(child, cursiv::kNoCancel),
+                          items.front().name));
       names.push_back(child.name);
     }
     std::ranges::sort(names);
@@ -159,9 +163,10 @@ TEST(XsmpcatTypeHierarchyProvider,
   for (const auto name : {"Values", "Pointer"}) {
     const auto items = provider.prepareTypeHierarchy(
         *document,
-        cursiv::toLsp(document->textDocument().positionAt(text.find(name))));
+        cursiv::toLsp(document->textDocument().positionAt(text.find(name))),
+        cursiv::kNoCancel);
     ASSERT_EQ(items.size(), 1u);
-    EXPECT_TRUE(provider.supertypes(items.front()).empty());
+    EXPECT_TRUE(provider.supertypes(items.front(), cursiv::kNoCancel).empty());
   }
 }
 
@@ -188,14 +193,16 @@ TEST(XsmpcatTypeHierarchyProvider, ItemsNameTheDeclaringDocument) {
   const auto prepare = [&](const cursiv::Document& document,
                            std::string_view text, std::string_view needle) {
     return provider.prepareTypeHierarchy(
-        document, cursiv::toLsp(document.textDocument().positionAt(
-                      static_cast<cursiv::TextOffset>(text.find(needle)))));
+        document,
+        cursiv::toLsp(document.textDocument().positionAt(
+            static_cast<cursiv::TextOffset>(text.find(needle)))),
+        cursiv::kNoCancel);
   };
 
   const auto declaration = prepare(*base, baseText, "Base {}");
   ASSERT_EQ(declaration.size(), 1U);
   EXPECT_EQ(declaration[0].uri.toString(), base->uri);
-  const auto children = provider.subtypes(declaration[0]);
+  const auto children = provider.subtypes(declaration[0], cursiv::kNoCancel);
   ASSERT_EQ(children.size(), 1U);
   EXPECT_EQ(children[0].name, "Derived");
   EXPECT_EQ(children[0].uri.toString(), derived->uri);
@@ -214,14 +221,14 @@ TEST(XsmpcatTypeHierarchyProvider, ItemsNameTheDeclaringDocument) {
   EXPECT_TRUE(builtin->uri.starts_with("xsmp:")) << builtin->uri;
   const auto name = cursiv::findNodeForProperty(primitive, "name");
   const auto builtinItems = provider.prepareTypeHierarchy(
-      *builtin,
-      cursiv::toLsp(builtin->textDocument().positionAt(name.begin())));
+      *builtin, cursiv::toLsp(builtin->textDocument().positionAt(name.begin())),
+      cursiv::kNoCancel);
   ASSERT_EQ(builtinItems.size(), 1U);
   const auto integer = prepare(*derived, derivedText, "Int32");
   ASSERT_EQ(integer.size(), 1U);
   EXPECT_EQ(key(integer[0]), key(builtinItems[0]));
   std::vector<std::string> local;
-  for (const auto& child : provider.subtypes(integer[0]))
+  for (const auto& child : provider.subtypes(integer[0], cursiv::kNoCancel))
     if (child.uri.toString() == derived->uri) local.push_back(child.name);
   EXPECT_EQ(local, std::vector<std::string>{"Count"});
 }

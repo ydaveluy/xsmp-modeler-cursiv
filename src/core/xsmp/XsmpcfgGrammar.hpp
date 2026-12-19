@@ -25,12 +25,14 @@ struct Xsmpcfg : cursiv::extends<DeploymentRules> {
              + lit<"=">
              + assign<&xsmp::CfgStructureFieldValue::value>(ref<Value>)> {};
 
-  using overrides = list<
-      replace<StatementPath, rule<word_path<StatementWord> | super>>,
-      replace<StructureValue, rule<create<xsmp::StructureValue> + lit<"{">
-          + many(append<&xsmp::StructureValue::elements>(ref<CfgStructureFieldValue> | ref<Value>),
-                 lit<",">)
-          + lit<"}">>>>;
+  using overrides =
+      list<replace<StatementPath, rule<word_path<StatementWord> | super>>,
+           replace<StructureValue,
+                   rule<create<xsmp::StructureValue> + lit<"{">
+                        + many(append<&xsmp::StructureValue::elements>(
+                                   ref<CfgStructureFieldValue> | ref<Value>),
+                               lit<",">)
+                        + lit<"}">>>>;
 
   struct ComponentConfiguration;
 

@@ -284,10 +284,10 @@ std::vector<::lsp::DocumentSymbol> XsmpDocumentSymbolProvider::getSymbols(
     symbol.range =
         cursiv::toLsp(document.textDocument().rangeAt(span.begin, span.end));
     const auto nameNode = services.nameProvider->getNameNode(node, &document);
-    symbol.selectionRange =
-        nameNode ? cursiv::toLsp(document.textDocument().rangeAt(
-                       nameNode.begin(), nameNode.end()))
-                 : symbol.range;
+    symbol.selectionRange = nameNode
+                                ? cursiv::toLsp(document.textDocument().rangeAt(
+                                      nameNode.begin(), nameNode.end()))
+                                : symbol.range;
     symbol.children = std::move(nested);
     symbol.detail = details(node);
     if (cursiv::ast_cast<NamedElement>(&node) && docTag(node, "deprecated")) {

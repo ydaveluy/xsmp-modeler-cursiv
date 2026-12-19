@@ -90,10 +90,11 @@ TEST(TasMdkValidator, TasValidationNeedsAProjectThatSelectsTheProfile) {
     world.registerLanguage(xsmp::createXsmpprojectServices(shared));
     auto project = shared.documents->createDocument(
         "file:///tas/xsmp.project",
-        "project 'Tas' source 'src' profile '" + profile + "'");
+        "project 'Tas' source 'src' profile '" + profile + "'",
+        cursiv::kNoCancel);
     auto catalogue = shared.documents->createDocument(
         "file:///tas/src/Demo.xsmpcat",
-        "catalogue Demo namespace n { model M {} }");
+        "catalogue Demo namespace n { model M {} }", cursiv::kNoCancel);
     xsmp::buildDocuments(*shared.documentBuilder,
                          std::vector{project, catalogue});
     EXPECT_EQ(

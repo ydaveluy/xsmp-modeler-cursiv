@@ -11,6 +11,8 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 #include <xsmp/SharedCoreServices.hpp>
 #include <xsmp/utils/TreeUtils.hpp>
 #include <xsmp/workspace/ProjectManager.hpp>
@@ -54,19 +56,12 @@ class XsmpIndexManager final : public cursiv::DefaultIndexManager {
                    const ProjectManager& manager)
       : DefaultIndexManager(shared), _manager(manager) {}
 
-  void updateContent(const cursiv::Document& document,
-                     const cursiv::CancellationToken& token) override {
-    DefaultIndexManager::updateContent(document, token);
-    const std::scoped_lock lock(_mutex);
-    _impact.reset();
-  }
-
   void updateReferences(const cursiv::Document& document,
                         const cursiv::CancellationToken& token) override {
     DefaultIndexManager::updateReferences(document, token);
     std::unordered_set<cursiv::DocumentId> targets;
     if (const auto* references = document.parseResult.references.get())
-      references->visitResolved(document.parseResult.cst(),
+      references->visitResolved(references->handles,
                                 [&](cursiv::TextOffset, cursiv::TextOffset,
                                     const cursiv::AstNode& target, bool) {
                                   if (const auto* home = target.getDocument();
@@ -75,7 +70,6 @@ class XsmpIndexManager final : public cursiv::DefaultIndexManager {
                                 });
     const std::scoped_lock lock(_mutex);
     _targets.insert_or_assign(document.id, std::move(targets));
-    _impact.reset();
   }
 
   bool remove(cursiv::DocumentId document) override {
@@ -83,36 +77,38 @@ class XsmpIndexManager final : public cursiv::DefaultIndexManager {
       const std::scoped_lock lock(_mutex);
       _targets.erase(document);
       _published.erase(document);
-      _impact.reset();
     }
     return DefaultIndexManager::remove(document);
   }
 
-  bool isAffected(
-      const cursiv::Document& document,
+  std::unordered_set<cursiv::DocumentId> affectedDocuments(
       const std::unordered_set<cursiv::DocumentId>& changed) const override {
-    if (DefaultIndexManager::isAffected(document, changed)) return true;
-    if (changed.empty()) return false;
+    auto result = DefaultIndexManager::affectedDocuments(changed);
+    if (changed.empty()) return result;
     const auto impact = impactOf(changed);
-    if (isBuiltinUri(document.uri)) return false;
-    if (impact->unique || impact->readers.contains(document.id)) return true;
-    if (impact->projectGraph
-        && cursiv::ast_cast<const Document>(document.parseResult.value))
-      return true;
-    // A broken reference may find its target in anything that changed.
-    const auto broken = document.hasLinkingErrors();
-    if (!broken && impact->published.empty()) return false;
-    const auto visible = _manager.getVisibleDocumentIds(document);
-    return std::ranges::any_of(
-        broken ? changed : impact->published,
-        [&](const auto& id) { return visible->contains(id); });
+    shared.documents->visit([&](const auto& document) {
+      if (isBuiltinUri(document->uri) || changed.contains(document->id)) return;
+      if (impact.unique || impact.readers.contains(document->id)
+          || (impact.projectGraph
+              && cursiv::ast_cast<const Document>(
+                  document->parseResult.value))) {
+        result.insert(document->id);
+        return;
+      }
+      // A broken reference may find its target in anything that changed.
+      const auto& candidates =
+          document->hasLinkingErrors() ? changed : impact.published;
+      if (candidates.empty()) return;
+      const auto visible = _manager.getVisibleDocumentIds(*document);
+      if (std::ranges::any_of(
+              candidates, [&](const auto id) { return visible->contains(id); }))
+        result.insert(document->id);
+    });
+    return result;
   }
 
  private:
-  // What one set of changed documents reaches. The builder asks for every
-  // document in turn, so it is computed once.
   struct Impact {
-    std::unordered_set<cursiv::DocumentId> changed;
     // Who reads one of them, at any depth.
     std::unordered_set<cursiv::DocumentId> readers;
     // Those whose exported names changed, which reaches who sees them.
@@ -130,8 +126,8 @@ class XsmpIndexManager final : public cursiv::DefaultIndexManager {
   };
 
   // What others read of each of `documents`, in one pass over the index.
-  // Searching the text for `@uuid` costs less than reading the tag of each type,
-  // and a false match only revalidates more.
+  // Searching the text for `@uuid` costs less than reading the tag of each
+  // type, and a false match only revalidates more.
   std::unordered_map<cursiv::DocumentId, Published> publishedOf(
       std::span<const cursiv::DocumentId> documents) const {
     std::unordered_map<cursiv::DocumentId, Published> result;
@@ -158,37 +154,33 @@ class XsmpIndexManager final : public cursiv::DefaultIndexManager {
       const std::string_view text = document->textDocument().getText();
       for (auto at = text.find(tag); at != std::string_view::npos;
            at = text.find(tag, at + tag.size()))
-        add(published.unique,
-            std::hash<std::string_view>{}(
-                text.substr(at, text.find_first_of("*\n", at) - at)));
+        add(published.unique, std::hash<std::string_view>{}(text.substr(
+                                  at, text.find_first_of("*\n", at) - at)));
     }
     return result;
   }
 
-  std::shared_ptr<const Impact> impactOf(
-      const std::unordered_set<cursiv::DocumentId>& changed) const {
+  Impact impactOf(const std::unordered_set<cursiv::DocumentId>& changed) const {
     const std::scoped_lock lock(_mutex);
-    if (_impact && _impact->changed == changed) return _impact;
-    auto impact = std::make_shared<Impact>();
-    impact->changed = changed;
-
+    Impact impact;
     std::unordered_map<cursiv::DocumentId, std::vector<cursiv::DocumentId>>
         incoming;
     for (const auto& [reader, targets] : _targets)
       for (const auto target : targets) incoming[target].push_back(reader);
-    for (const auto& reader : shared.documents->all())
+    shared.documents->visit([&](const auto& reader) {
       for (const auto& diagnostic : reader->diagnostics)
-        for (const auto& related : diagnostic.relatedInformation)
+        for (const auto& related : diagnostic.details.read().relatedInformation)
           if (const auto target = shared.documents->getDocument(related.uri);
               target && target != reader)
             incoming[target->id].push_back(reader->id);
+    });
     std::vector<cursiv::DocumentId> pending(changed.begin(), changed.end());
     while (!pending.empty()) {
       const auto id = pending.back();
       pending.pop_back();
       if (const auto at = incoming.find(id); at != incoming.end())
         for (const auto reader : at->second)
-          if (impact->readers.insert(reader).second) pending.push_back(reader);
+          if (impact.readers.insert(reader).second) pending.push_back(reader);
     }
 
     std::vector<cursiv::DocumentId> indexed;
@@ -196,8 +188,8 @@ class XsmpIndexManager final : public cursiv::DefaultIndexManager {
       const auto document = shared.documents->getDocument(id);
       if (!document) continue;
       if (isProjectGraphDocument(*document)) {
-        impact->projectGraph = true;
-        impact->published.insert(id);
+        impact.projectGraph = true;
+        impact.published.insert(id);
       }
       // A document not indexed yet says nothing until it is.
       if (document->state.load() >= cursiv::DocumentState::IndexedContent)
@@ -207,11 +199,10 @@ class XsmpIndexManager final : public cursiv::DefaultIndexManager {
     if (!indexed.empty())
       for (const auto& [id, published] : publishedOf(indexed)) {
         auto& known = _published[id];
-        if (known.names != published.names) impact->published.insert(id);
-        impact->unique = impact->unique || known.unique != published.unique;
+        if (known.names != published.names) impact.published.insert(id);
+        impact.unique = impact.unique || known.unique != published.unique;
         known = published;
       }
-    _impact = impact;
     return impact;
   }
 
@@ -222,7 +213,6 @@ class XsmpIndexManager final : public cursiv::DefaultIndexManager {
   std::unordered_map<cursiv::DocumentId, std::unordered_set<cursiv::DocumentId>>
       _targets;
   mutable std::unordered_map<cursiv::DocumentId, Published> _published;
-  mutable std::shared_ptr<const Impact> _impact;
 };
 
 }  // namespace
@@ -279,7 +269,7 @@ void ProjectManager::onBuildPhase(cursiv::DocumentState reached,
 
 void ProjectManager::onUpdate(std::span<const std::string_view> changed,
                               std::span<const std::string_view> deleted) {
-  const auto documentCount = shared.documents->all().size();
+  const auto documentCount = shared.documents->size();
   if (documentCount != _documentCount || !deleted.empty()
       || std::ranges::any_of(changed, isProjectGraphUri)) {
     _documentCount = documentCount;
@@ -296,12 +286,13 @@ void ProjectManager::onUpdate(std::span<const std::string_view> changed,
 }
 
 std::vector<const Project*> ProjectManager::getProjects() const {
-  return _projects.get({}, [this] {
+  return _projects.get([this] {
     std::vector<const Project*> projects;
-    for (const auto& document : shared.documents->all())
+    shared.documents->visit([&](const auto& document) {
       if (const auto* project =
               cursiv::ast_cast<const Project>(document->parseResult.value))
         projects.push_back(project);
+    });
     return projects;
   });
 }
@@ -429,11 +420,11 @@ ProjectManager::computeVisibleDocumentIds(const Project& project) const {
     ids.insert(documentOf(*dependency).id);
 
   const auto standard = project.standard;
-  for (const auto& candidateDoc : shared.documents->all()) {
-    if (cursiv::ast_cast<Project>(candidateDoc->parseResult.value)) continue;
+  shared.documents->visit([&](const auto& candidateDoc) {
+    if (cursiv::ast_cast<Project>(candidateDoc->parseResult.value)) return;
     if (const auto* owner = getProject(*candidateDoc)) {
       if (dependencies.contains(owner)) ids.insert(candidateDoc->id);
-      continue;
+      return;
     }
 
     // A contribution payload is visible only when this very project activates
@@ -456,7 +447,7 @@ ProjectManager::computeVisibleDocumentIds(const Project& project) const {
                    return activeContributions.contains(id);
                  });
           if (activeOwner || activeContributor) ids.insert(candidateDoc->id);
-          continue;
+          return;
         }
       }
       const auto candidateStandard = builtinStandard(candidateDoc->uri);
@@ -464,16 +455,16 @@ ProjectManager::computeVisibleDocumentIds(const Project& project) const {
         ids.insert(candidateDoc->id);
       }
     }
-  }
+  });
   return ids;
 }
 
 std::unordered_set<cursiv::DocumentId>
 ProjectManager::collectCoreBuiltinDocumentIds(std::string_view standard) const {
   std::unordered_set<cursiv::DocumentId> ids;
-  for (const auto& candidateDoc : shared.documents->all()) {
+  shared.documents->visit([&](const auto& candidateDoc) {
     if (!isBuiltinUri(candidateDoc->uri)) {
-      continue;
+      return;
     }
     if (const auto* xsmpShared =
             dynamic_cast<const XsmpSharedCoreServices*>(&shared);
@@ -482,18 +473,12 @@ ProjectManager::collectCoreBuiltinDocumentIds(std::string_view standard) const {
                 std::string(candidateDoc->uri))
             || xsmpShared->contributionPayloadContributors.contains(
                 std::string(candidateDoc->uri))))
-      continue;
+      return;
     const auto candidateStandard = builtinStandard(candidateDoc->uri);
-    if (standard.empty()) {
-      if (candidateStandard.empty()) {
-        ids.insert(candidateDoc->id);
-      }
-      continue;
-    }
     if (candidateStandard.empty() || candidateStandard == standard) {
       ids.insert(candidateDoc->id);
     }
-  }
+  });
   return ids;
 }
 

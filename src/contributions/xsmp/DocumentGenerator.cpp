@@ -64,8 +64,8 @@ std::vector<std::pair<std::string, std::string>> projectSourceWarnings(
 }
 
 Json generateProject(XsmpSharedCoreServices& shared, const Project& project,
-                     const std::filesystem::path& output,
-                     const cursiv::CancellationToken& token) {
+                     const cursiv::CancellationToken& token,
+                     const std::filesystem::path& output) {
   const auto name = std::string(project.name);
   if (!project.getDocument())
     throw std::invalid_argument(
@@ -92,7 +92,7 @@ Json generateProject(XsmpSharedCoreServices& shared, const Project& project,
     if (document->state >= cursiv::DocumentState::IndexedReferences)
       shared.documentBuilder->resetToState(
           *document, cursiv::DocumentState::IndexedReferences);
-  shared.documentBuilder->build(visible, {.validation = true}, token);
+  shared.documentBuilder->build(visible, token, {.validation = true});
 
   std::size_t errors = 0;
   for (const auto* document : visible)
@@ -118,9 +118,10 @@ Json generateProject(XsmpSharedCoreServices& shared, const Project& project,
       if (!node || !cursiv::ast_cast<Document>(node)) continue;
       group.nodes.push_back(node);
     }
-    // The last point to stop: past it the generation goes to its end, as generated
-    // files left half done would match neither the old model nor the new one. An
-    // edit waits for it, since this runs in a write of the workspace lock.
+    // The last point to stop: past it the generation goes to its end, as
+    // generated files left half done would match neither the old model nor the
+    // new one. An edit waits for it, since this runs in a write of the
+    // workspace lock.
     cursiv::throwIfCancelled(token);
     contributions.generate(std::span(&group, 1));
   } catch (const cursiv::OperationCancelled&) {

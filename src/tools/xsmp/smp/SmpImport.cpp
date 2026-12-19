@@ -333,7 +333,7 @@ const Targets& builtinTargets(const cursiv::Documents* documents) {
         shared->serviceRegistry->registerServices(std::move(language));
       }
       read(*shared->documentFactory->fromString(std::string(source.text),
-                                                source.uri));
+                                                source.uri, cursiv::kNoCancel));
     }
     addIds(result, ids);
     return result;
@@ -1203,7 +1203,7 @@ struct Reader {
     const auto probe =
         "catalogue c namespace n { interface i { def void f(in t p = "
         + expression + ") } }";
-    const auto syntax = parser->parse(probe);
+    const auto syntax = parser->parse(probe, cursiv::kNoCancel);
     if (syntax.accepted && syntax.value && syntax.diagnostics.empty())
       return " = " + expression;
     warn("Parameter default '" + std::string(written)
@@ -1579,7 +1579,7 @@ ImportResult renderImportedDocument(const std::filesystem::path& input,
     throw std::runtime_error("Unsupported SMP XML root '" + rootName + "'");
 
   // A rendering that does not parse is an error, not a file to write.
-  const auto syntax = parser->parse(body);
+  const auto syntax = parser->parse(body, cursiv::kNoCancel);
   if (!syntax.accepted || !syntax.value || !syntax.diagnostics.empty()) {
     std::string detail;
     for (const auto& d : syntax.diagnostics)

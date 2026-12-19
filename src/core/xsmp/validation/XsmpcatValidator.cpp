@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <cstddef>
-#include <cursiv/validation/Diagnostic.hpp>
 #include <cursiv/syntax-tree/AstNode.hpp>
+#include <cursiv/validation/Diagnostic.hpp>
 #include <cursiv/workspace/Document.hpp>
 #include <cursiv/workspace/Documents.hpp>
 #include <cursiv/workspace/IndexManager.hpp>
@@ -1103,7 +1103,7 @@ void checkValueBounds(const Type& type, const Expression* expr,
 XsmpcatValidator::FieldSummary XsmpcatValidator::fieldSummary(
     const Type& type) const {
   const auto graphs =
-      _typeGraphs.get({}, [] { return std::make_shared<TypeGraphs>(); });
+      _typeGraphs.get([] { return std::make_shared<TypeGraphs>(); });
   const std::scoped_lock lock(graphs->mutex);
   auto& summaries = graphs->summaries;
   if (const auto found = summaries.find(&type); found != summaries.end())
@@ -1175,7 +1175,7 @@ bool XsmpcatValidator::isRecursiveMember(const Type& owner,
     // With no cycle below `type`, nothing there leads back to `owner`, which
     // leads to `type`.
     const auto graphs =
-        _typeGraphs.get({}, [] { return std::make_shared<TypeGraphs>(); });
+        _typeGraphs.get([] { return std::make_shared<TypeGraphs>(); });
     const std::scoped_lock lock(graphs->mutex);
     auto& acyclic = graphs->acyclic;
     if (walkAcyclic(
@@ -1603,9 +1603,8 @@ std::vector<cursiv::DocumentId> documentsSharingUuidText(
   };
 
   std::vector<Written> written;
-  for (const auto& document : documents.all()) {
-    if (!cursiv::ast_cast<const Catalogue>(document->parseResult.value))
-      continue;
+  documents.visit([&](const auto& document) {
+    if (!cursiv::ast_cast<const Catalogue>(document->parseResult.value)) return;
     const std::string_view text = document->textDocument().getText();
     const auto builtin = isBuiltinUri(document->uri);
     for (auto at = text.find(tag); at != std::string_view::npos;
@@ -1618,7 +1617,7 @@ std::vector<cursiv::DocumentId> documentsSharingUuidText(
           {std::hash<std::string>{}(foldedUuid(text.substr(begin, uuidSize))),
            builtin, document->id});
     }
-  }
+  });
   // By UUID, those of the user first.
   std::ranges::sort(written);
   std::vector<cursiv::DocumentId> suspects;
@@ -1768,9 +1767,9 @@ void XsmpcatValidator::checkType(const Type& type, Acceptor& accept) const {
 std::shared_ptr<const XsmpcatValidator::WorkspaceFacts>
 XsmpcatValidator::workspaceFacts() const {
   // The first document to ask reads them, and the others wait for that one.
-  return _workspaceFacts.get({}, [this] {
+  return _workspaceFacts.get([this] {
     const std::scoped_lock lock(_workspaceFactsMutex);
-    return _workspaceFacts.get({}, [this] { return readWorkspaceFacts(); });
+    return _workspaceFacts.get([this] { return readWorkspaceFacts(); });
   });
 }
 
@@ -1845,7 +1844,7 @@ void XsmpcatValidator::checkDuplicatedTypeName(const Type& type,
 void XsmpcatValidator::visitSameName(
     const NamedElement& element,
     cursiv::FunctionRef<void(const cursiv::AstNode&,
-                              const cursiv::AstNodeDescription&)>
+                             const cursiv::AstNodeDescription&)>
         visitor) const {
   // The workspace index exports an element under its fully qualified name
   // (XsmpcatScopeComputation), not its simple `name`: match that key.
@@ -1853,7 +1852,7 @@ void XsmpcatValidator::visitSameName(
       documentOf(element));
   const auto& documents = *services.shared.documents;
   (void)services.shared.indexManager->visitByName(
-      qualifiedName(element), true, {}, *services.astReflection,
+      {qualifiedName(element), true},
       [&](const cursiv::AstNodeDescription& description) {
         if (visible->contains(description.documentId)) {
           const auto& candidate = resolveNode(documents, description);
@@ -1895,11 +1894,10 @@ void XsmpcatValidator::checkCatalogue(const Catalogue& catalogue,
     const auto& documents = *services.shared.documents;
     std::vector<cursiv::DiagnosticRelatedInformation> related;
     (void)services.shared.indexManager->visitByName(
-        catalogue.name, true, {}, *services.astReflection,
+        {catalogue.name, true},
         [&](const cursiv::AstNodeDescription& description) {
           if (!description.type
-              || !description.type->derivesFrom(
-                  &cursiv::kAstTypeTag<Document>))
+              || !description.type->derivesFrom(&cursiv::kAstTypeTag<Document>))
             return true;
           const auto& candidate = resolveNode(documents, description);
           if (&candidate == &catalogue) return true;
@@ -1976,7 +1974,7 @@ XsmpcatValidator::computeCatalogueCycles(
     std::set<DocumentId> dependencies;
     for (const auto& reference :
          services.referenceDescriptionProvider->createDescriptions(
-             documentOf(candidate))) {
+             documentOf(candidate), cursiv::kNoCancel)) {
       if (reference.local || !reference.isResolved()) continue;
       const auto targetId = reference.targetDocumentId;
       if (targetId != docId && catalogues.contains(targetId))

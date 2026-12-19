@@ -19,7 +19,7 @@ TEST(XsmpDefinitionProvider, TemplateParameterDefinitionInsidePathToken) {
                             "Demo\ntask Main { trig {Ro<|>ot}.step }",
                             "file:///outline/template.xsmpsed");
   auto result = world.language("xsmpsed").definitionProvider->getDefinition(
-      *input.document, input.position);
+      *input.document, input.position, cursiv::kNoCancel);
   ASSERT_TRUE(result);
   ASSERT_EQ(result->size(), 1u);
   auto target = result->front().targetSelectionRange;
@@ -57,7 +57,8 @@ TEST(XsmpDefinitionProvider, PathAndTemplateDefinitionContracts) {
                      stringAt(record, "text"), stringAt(record, "uri"));
     const auto result =
         world.language(stringAt(record, "language"))
-            .definitionProvider->getDefinition(*input.document, input.position);
+            .definitionProvider->getDefinition(*input.document, input.position,
+                                               cursiv::kNoCancel);
     const auto& targets = record.find("targets")->array();
     ASSERT_EQ(result ? result->size() : 0u, targets.size());
     for (std::size_t i = 0; i < targets.size(); ++i) {
@@ -105,7 +106,7 @@ TEST(XsmpDefinitionProvider, GoToTypeDefinitionIsAdvertisedAndResolvesType) {
   ASSERT_NE(world.language("xsmpcat").typeDefinitionProvider, nullptr);
   auto result =
       world.language("xsmpcat").typeDefinitionProvider->getTypeDefinition(
-          *input.document, input.position);
+          *input.document, input.position, cursiv::kNoCancel);
   ASSERT_TRUE(result);
   ASSERT_EQ(result->size(), 1u);
   EXPECT_EQ(result->front().targetSelectionRange.start.line, 1u);
@@ -130,7 +131,7 @@ TEST(XsmpDefinitionProvider, GoToTypeDefinitionOnAMemberReachesItsType) {
         cursiv::toLsp(document->textDocument().positionAt(at));
     const auto links =
         world.language("xsmpcat").typeDefinitionProvider->getTypeDefinition(
-            *document, position);
+            *document, position, cursiv::kNoCancel);
     ASSERT_TRUE(links);
     ASSERT_EQ(links->size(), 1u);
     const auto start = document->textDocument().offsetAt(
@@ -155,7 +156,8 @@ TEST(XsmpDefinitionProvider, PlaceholdersAreReferencesOfTheirParameter) {
       xsmp::parse(world, "xsmpasb", text, "file:///r/a.xsmpasb");
   const auto& language = world.language("xsmpasb");
   const auto at = static_cast<cursiv::TextOffset>(text.find("Variant"));
-  const auto found = language.references->findDeclarations(*document, at);
+  const auto found =
+      language.references->findDeclarations(*document, at, cursiv::kNoCancel);
   ASSERT_EQ(found.targets.size(), 1u);
   const auto first = text.find("{Variant}") + 1;
   const std::vector<std::size_t> expected{at, first,
@@ -163,7 +165,7 @@ TEST(XsmpDefinitionProvider, PlaceholdersAreReferencesOfTheirParameter) {
 
   std::vector<std::size_t> rows;
   for (const auto& row : language.references->findReferences(
-           found.targets, {.includeDeclaration = true})) {
+           found.targets, {.includeDeclaration = true}, cursiv::kNoCancel)) {
     EXPECT_EQ(row.sourceEnd - row.sourceBegin, 7u);
     rows.push_back(row.sourceBegin);
   }
@@ -171,6 +173,7 @@ TEST(XsmpDefinitionProvider, PlaceholdersAreReferencesOfTheirParameter) {
 
   const auto highlights =
       language.documentHighlightProvider->getDocumentHighlight(
-          *document, cursiv::toLsp(document->textDocument().positionAt(at)));
+          *document, cursiv::toLsp(document->textDocument().positionAt(at)),
+          cursiv::kNoCancel);
   EXPECT_EQ(highlights.size(), 3u);
 }

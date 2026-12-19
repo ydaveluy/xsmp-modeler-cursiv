@@ -67,10 +67,11 @@ TEST(SmpWorkspace, XmlEditsRelinkAndHealReferencesToMirroredDocuments) {
       R"(<Configuration xmlns="http://www.ecss.nl/smp/2025/Smdl/Configuration" Name="Shared"/>)");
   auto native = shared->documentFactory->fromString(
       "configuration Native include Shared\n",
-      cursiv::pathToFileUri((dir.path / "native.xsmpcfg").string()));
+      cursiv::pathToFileUri((dir.path / "native.xsmpcfg").string()),
+      cursiv::kNoCancel);
   shared->documents->addDocument(native);
   auto* nativePtr = native.get();
-  shared->documentBuilder->build(std::span(&nativePtr, 1),
+  shared->documentBuilder->build(std::span(&nativePtr, 1), cursiv::kNoCancel,
                                  {.validation = false});
   auto* configuration =
       cursiv::ast_cast<xsmp::Configuration>(native->parseResult.value);
@@ -89,13 +90,13 @@ TEST(SmpWorkspace, XmlEditsRelinkAndHealReferencesToMirroredDocuments) {
       "shared.smpcfg",
       R"(<Configuration xmlns="http://www.ecss.nl/smp/2025/Smdl/Configuration" Name="Changed"/>)");
   shared->documentBuilder->update(
-      std::span<const std::string_view>(&changed, 1), {});
+      std::span<const std::string_view>(&changed, 1), {}, cursiv::kNoCancel);
   EXPECT_EQ(usage->configuration.get(), nullptr);
   dir.write(
       "shared.smpcfg",
       R"(<Configuration xmlns="http://www.ecss.nl/smp/2025/Smdl/Configuration" Name="Shared"/>)");
   shared->documentBuilder->update(
-      std::span<const std::string_view>(&changed, 1), {});
+      std::span<const std::string_view>(&changed, 1), {}, cursiv::kNoCancel);
   ASSERT_NE(usage->configuration.get(), nullptr);
   EXPECT_EQ(usage->configuration.get()->name, "Shared");
 }
@@ -121,12 +122,12 @@ TEST(SmpWorkspace, NativeSidecarBlocksMirroredWatchedFileReloads) {
                cursiv::FileSystemError);
   const std::string_view changed = mirror;
   shared->documentBuilder->update(
-      std::span<const std::string_view>(&changed, 1), {});
+      std::span<const std::string_view>(&changed, 1), {}, cursiv::kNoCancel);
   EXPECT_FALSE(shared->documents->hasDocument(changed));
   std::filesystem::remove(dir.path / "model.xsmpcfg");
   EXPECT_TRUE(shared->fileSystemProvider->exists(mirror));
   shared->documentBuilder->update(
-      std::span<const std::string_view>(&changed, 1), {});
+      std::span<const std::string_view>(&changed, 1), {}, cursiv::kNoCancel);
   EXPECT_TRUE(shared->documents->hasDocument(changed));
 }
 
@@ -211,7 +212,7 @@ TEST(SmpWorkspace, ClosingWorkspaceFoldersDropsSourceErrorsStillPresentOnDisk) {
   ASSERT_EQ(xsmp::sourceErrors(*shared).size(), 1u);
   const auto mirror =
       xsmp::smpMirrorUri(cursiv::pathToFileUri(source.string()));
-  shared->workspaceManager->initializeWorkspace({});
+  shared->workspaceManager->initializeWorkspace({}, cursiv::kNoCancel);
   EXPECT_TRUE(std::filesystem::exists(source));
   EXPECT_TRUE(xsmp::sourceErrors(*shared).empty());
   // A late virtual-document request from the removed folder must not
@@ -254,7 +255,7 @@ TEST(SmpWorkspace, ImportWarningsRemainOnXmlSourcesAndClearWithLifecycle) {
   std::filesystem::remove(dir.path / "plan.xsmpsed");
   (void)shared->fileSystemProvider->readFile(mirror);
   EXPECT_EQ(xsmp::sourceWarnings(*shared).size(), 1u);
-  shared->workspaceManager->initializeWorkspace({});
+  shared->workspaceManager->initializeWorkspace({}, cursiv::kNoCancel);
   EXPECT_TRUE(xsmp::sourceWarnings(*shared).empty());
 }
 
@@ -293,7 +294,7 @@ TEST(SmpWorkspace,
       xsmp::smpMirrorUri(cursiv::pathToFileUri(second.string()));
   const auto update = [&](const std::string& uri) {
     const std::string_view view(uri);
-    shared->documentBuilder->update(std::span(&view, 1), {});
+    shared->documentBuilder->update(std::span(&view, 1), {}, cursiv::kNoCancel);
   };
   EXPECT_TRUE(hasSymbol("n.First"));
   EXPECT_FALSE(hasSymbol("n.Second"));
@@ -348,7 +349,7 @@ TEST(SmpWorkspace, OnlyTheXmlFilesThatCanMoveAMirrorRefreshThem) {
   const auto updated = [&](const std::filesystem::path& file) {
     const auto uri = cursiv::pathToFileUri(file.string());
     const std::string_view view(uri);
-    shared->documentBuilder->update(std::span(&view, 1), {});
+    shared->documentBuilder->update(std::span(&view, 1), {}, cursiv::kNoCancel);
     return xsmp::takeMirrorChanges(*shared).changed;
   };
   // A refresh would see each new name, so no change means that none ran.
@@ -383,7 +384,7 @@ TEST(SmpWorkspace, EditingNativeDocumentsLeavesTheMirrorsAlone) {
   const auto updated = [&](const std::filesystem::path& file) {
     const auto uri = cursiv::pathToFileUri(file.string());
     const std::string_view view(uri);
-    shared->documentBuilder->update(std::span(&view, 1), {});
+    shared->documentBuilder->update(std::span(&view, 1), {}, cursiv::kNoCancel);
     return xsmp::takeMirrorChanges(*shared);
   };
   // A refresh would see this new name, so no change means that none ran.
@@ -408,7 +409,7 @@ TEST(SmpWorkspace, EditingNativeDocumentsLeavesTheMirrorsAlone) {
   std::filesystem::remove(beside);
   const auto uri = cursiv::pathToFileUri(beside.string());
   const std::string_view view(uri);
-  shared->documentBuilder->update({}, std::span(&view, 1));
+  shared->documentBuilder->update({}, std::span(&view, 1), cursiv::kNoCancel);
   EXPECT_EQ(xsmp::takeMirrorChanges(*shared).changed,
             (std::vector<std::string>{mirror}));
   EXPECT_TRUE(shared->documents->hasDocument(mirror));
@@ -448,7 +449,9 @@ TEST(SmpWorkspace, ACancelledUpdateStillAppliesItsChanges) {
                  cursiv::OperationCancelled);
   };
   // The build that follows a cut update names nothing.
-  const auto build = [&] { shared->documentBuilder->update({}, {}); };
+  const auto build = [&] {
+    shared->documentBuilder->update({}, {}, cursiv::kNoCancel);
+  };
 
   // An XML source changed on disk.
   dir.write("first/model.smpcfg", xml("Edited"));
@@ -562,7 +565,7 @@ TEST(SmpWorkspace, ASourceCanNameOneXmlFile) {
         cursiv::pathToFileUri((dir.path / "app.xsmpcat").string()));
     ASSERT_NE(native, nullptr);
     auto* nativePtr = native.get();
-    shared->documentBuilder->build(std::span(&nativePtr, 1),
+    shared->documentBuilder->build(std::span(&nativePtr, 1), cursiv::kNoCancel,
                                    {.validation = true});
     for (const auto& diagnostic : native->diagnostics)
       EXPECT_NE(diagnostic.severity, cursiv::DiagnosticSeverity::Error)
@@ -576,10 +579,10 @@ TEST(SmpWorkspace, ASourceCanNameOneXmlFile) {
   const auto shared = open(dir, "external.smpcat");
   const std::string_view source = sourceUri;
   std::filesystem::remove(path);
-  shared->documentBuilder->update({}, std::span(&source, 1));
+  shared->documentBuilder->update({}, std::span(&source, 1), cursiv::kNoCancel);
   EXPECT_FALSE(shared->documents->hasDocument(mirror));
   dir.write("external.smpcat", catalogue("Recreated"));
-  shared->documentBuilder->update(std::span(&source, 1), {});
+  shared->documentBuilder->update(std::span(&source, 1), {}, cursiv::kNoCancel);
   EXPECT_TRUE(shared->documents->hasDocument(mirror));
   EXPECT_NE(
       shared->fileSystemProvider->readFile(mirror).find("catalogue Recreated"),

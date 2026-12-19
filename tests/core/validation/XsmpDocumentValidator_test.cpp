@@ -37,17 +37,18 @@ TEST(XsmpDocumentValidator, DiagnosticDataOfMissingUuidAndLinkingError) {
   ASSERT_TRUE(result.document->parseResult.accepted);
   auto missing = false, linking = false;
   for (const auto& issue : result.diagnostics) {
+    const auto& payload = issue.details.read().data;
     if (issue.message == "Missing Type UUID.") {
       missing = true;
-      ASSERT_TRUE(issue.data);
-      EXPECT_EQ(issue.data->toJsonString({.pretty = false}),
+      ASSERT_TRUE(payload);
+      EXPECT_EQ(payload->toJsonString({.pretty = false}),
                 "{\"code\":\"missing-uuid\"}");
     }
     if (issue.message
         == "Could not resolve reference to Type named 'Missing'.") {
       linking = true;
-      ASSERT_TRUE(issue.data);
-      EXPECT_EQ(issue.data->toJsonString({.pretty = false}),
+      ASSERT_TRUE(payload);
+      EXPECT_EQ(payload->toJsonString({.pretty = false}),
                 "{\"code\":\"linking-error\",\"containerType\":\"Field\","
                 "\"property\":\"type\",\"refText\":\"Missing\"}");
     }
@@ -56,9 +57,8 @@ TEST(XsmpDocumentValidator, DiagnosticDataOfMissingUuidAndLinkingError) {
   EXPECT_TRUE(linking);
 }
 
-// The data of a linking error names the type that declares the reference and
-// the member with its suffix, if it has one.
-TEST(XsmpDocumentValidator, LinkingErrorDataNamesTheDeclaringTypeAndTheMember) {
+// Inherited references report the concrete model and the declared property.
+TEST(XsmpDocumentValidator, LinkingErrorDataNamesTheConcreteTypeAndTheMember) {
   auto ws = workspace();
   const auto result = cursiv::test::validationHelper(
       ws.language("xsmpcat"),
@@ -66,14 +66,15 @@ TEST(XsmpDocumentValidator, LinkingErrorDataNamesTheDeclaringTypeAndTheMember) {
       "Nada { reference Vanished r } }");
   std::map<std::string, std::string> data;
   for (const auto& issue : result.diagnostics)
-    if (issue.data && cursiv::dataCode(issue) == "linking-error")
-      data[issue.data->object().at("refText").string()] =
-          issue.data->toJsonString({.pretty = false});
+    if (const auto& payload = issue.details.read().data;
+        payload && cursiv::dataCode(issue) == "linking-error")
+      data[payload->object().at("refText").string()] =
+          payload->toJsonString({.pretty = false});
   EXPECT_EQ(data["Nope"],
-            "{\"code\":\"linking-error\",\"containerType\":\"Component\","
+            "{\"code\":\"linking-error\",\"containerType\":\"Model\","
             "\"property\":\"base\",\"refText\":\"Nope\"}");
   EXPECT_EQ(data["Nada"],
-            "{\"code\":\"linking-error\",\"containerType\":\"Component\","
+            "{\"code\":\"linking-error\",\"containerType\":\"Model\","
             "\"property\":\"interface_\",\"refText\":\"Nada\"}");
   EXPECT_EQ(data["Vanished"],
             "{\"code\":\"linking-error\",\"containerType\":\"Reference\","
@@ -98,16 +99,16 @@ struct SameFileName {
     };
     const auto file = "x." + std::string(extension);
     const std::vector documents{
-        shared->documents->createDocument("file:///p/xsmp.project",
-                                          std::string(project)),
-        shared->documents->createDocument("file:///p/smdl/a/" + file,
-                                          text("A")),
-        shared->documents->createDocument("file:///p/smdl/b/" + file,
-                                          text("B")),
+        shared->documents->createDocument(
+            "file:///p/xsmp.project", std::string(project), cursiv::kNoCancel),
+        shared->documents->createDocument("file:///p/smdl/a/" + file, text("A"),
+                                          cursiv::kNoCancel),
+        shared->documents->createDocument("file:///p/smdl/b/" + file, text("B"),
+                                          cursiv::kNoCancel),
     };
     std::vector<cursiv::Document*> raw;
     for (const auto& document : documents) raw.push_back(document.get());
-    shared->documentBuilder->build(raw);
+    shared->documentBuilder->build(raw, cursiv::kNoCancel);
     return documents;
   }
 
@@ -127,11 +128,13 @@ TEST(XsmpDocumentValidator, TwoDocumentsOfAProjectThatWriteOneFileAreRefused) {
         world.build("project 'P'\nsource 'smdl'\ntool 'smp'\n", extension);
     EXPECT_TRUE(SameFileName::refused(*documents[1])) << extension;
     EXPECT_TRUE(SameFileName::refused(*documents[2])) << extension;
-    const auto found = std::ranges::find_if(
-        documents[1]->diagnostics,
-        [](const auto& d) { return !d.relatedInformation.empty(); });
+    const auto found =
+        std::ranges::find_if(documents[1]->diagnostics, [](const auto& d) {
+          return !d.details.read().relatedInformation.empty();
+        });
     ASSERT_NE(found, documents[1]->diagnostics.end());
-    EXPECT_EQ(found->relatedInformation[0].uri, documents[2]->uri);
+    EXPECT_EQ(found->details.read().relatedInformation[0].uri,
+              documents[2]->uri);
   }
 }
 
@@ -149,11 +152,12 @@ TEST(XsmpDocumentValidator, TheDocumentsOfAnotherProjectWriteElsewhere) {
       world.build("project 'P'\nsource 'smdl/a'\ntool 'smp'\n", "xsmpcfg");
   EXPECT_FALSE(SameFileName::refused(*documents[1]));
   auto other = world.shared->documents->createDocument(
-      "file:///q/xsmp.project", "project 'Q'\nsource 'smdl'\ntool 'smp'\n");
+      "file:///q/xsmp.project", "project 'Q'\nsource 'smdl'\ntool 'smp'\n",
+      cursiv::kNoCancel);
   auto twin = world.shared->documents->createDocument(
-      "file:///q/smdl/x.xsmpcfg", "configuration Q\n");
+      "file:///q/smdl/x.xsmpcfg", "configuration Q\n", cursiv::kNoCancel);
   std::vector<cursiv::Document*> raw{other.get(), twin.get()};
-  world.shared->documentBuilder->build(raw);
+  world.shared->documentBuilder->build(raw, cursiv::kNoCancel);
   EXPECT_FALSE(SameFileName::refused(*twin));
 }
 
@@ -174,9 +178,10 @@ TEST(XsmpDocumentValidator, BytesThatAreNotUtf8DependOnWhereTheyStand) {
     xsmp::registerLanguages(*shared);
     auto document = shared->documents->createDocument(
         "file:///utf8/" + std::string(name),
-        std::string(prefix) + std::string(bytes) + std::string(suffix));
+        std::string(prefix) + std::string(bytes) + std::string(suffix),
+        cursiv::kNoCancel);
     std::vector<cursiv::Document*> raw{document.get()};
-    shared->documentBuilder->build(raw);
+    shared->documentBuilder->build(raw, cursiv::kNoCancel);
     Found found;
     for (const auto& diagnostic : document->diagnostics)
       if (diagnostic.message == warning) {
@@ -320,14 +325,15 @@ TEST(XsmpDocumentValidator, ANullptrConstantIsRefusedWithOrWithoutTheSmpTool) {
     const auto shared = xsmp::createXsmpSharedServices();
     xsmp::registerLanguages(*shared);
     auto descriptor = shared->documents->createDocument(
-        "file:///null/xsmp.project", std::string(project));
+        "file:///null/xsmp.project", std::string(project), cursiv::kNoCancel);
     auto catalogue = shared->documents->createDocument(
         "file:///null/smdl/c.xsmpcat",
         "catalogue c\nnamespace n {\n/** @uuid "
         "11111111-1111-4111-8111-111111111111 */\npublic struct S {\n"
-        "constant Smp.String8 k = nullptr\n}\n}\n");
+        "constant Smp.String8 k = nullptr\n}\n}\n",
+        cursiv::kNoCancel);
     std::vector<cursiv::Document*> raw{descriptor.get(), catalogue.get()};
-    shared->documentBuilder->build(raw);
+    shared->documentBuilder->build(raw, cursiv::kNoCancel);
     return std::ranges::any_of(catalogue->diagnostics, [](const auto& d) {
       return d.message == xsmp::nullptrNeedsAPointer;
     });

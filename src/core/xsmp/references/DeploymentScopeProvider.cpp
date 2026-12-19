@@ -28,11 +28,13 @@ const AstNodeDescription* DeploymentScopeProvider::getScopeEntry(
         segment, owner,
         cursiv::containerOfType<Path>(segment)
             && cursiv::containerOfType<Path>(segment)->head == segment);
-    if (!allowsPathTarget(cursiv::containerOfType<Path>(segment),
-                          selected.node, segment))
+    if (!allowsPathTarget(cursiv::containerOfType<Path>(segment), selected.node,
+                          segment))
       return nullptr;
     const auto* entry = descriptionOf(selected.node);
-    return entry && accepts(context, *entry) ? entry : nullptr;
+    return entry && entry->type && context.filter().accepts(entry->type)
+               ? entry
+               : nullptr;
   }
 
   const AstNodeDescription* result = nullptr;
@@ -68,25 +70,13 @@ bool DeploymentScopeProvider::allowsPathTarget(
   return segment != last || roleAccepts(roleOf(*path), target);
 }
 
-bool DeploymentScopeProvider::accepts(const ReferenceInfo& context,
-                                      const AstNodeDescription& d) const {
-  if (!d.type) return false;
-  const auto& reflection = *services.astReflection;
-  if (!reflection.isSubtype(d.type, reflection.referenceNarrowTarget(
-                                        context.reference, context.narrow)))
-    return false;
-  const auto targets = reflection.referenceTargets(context.reference);
-  if (targets.empty()) return true;
-  for (auto target : targets) {
-    const auto* tag = reflection.typeTagOf(target);
-    if (tag && d.type->derivesFrom(tag)) return true;
-  }
-  return false;
-}
-
 bool DeploymentScopeProvider::visitCandidates(
     const ReferenceInfo& context, std::string_view name,
     cursiv::FunctionRef<bool(const AstNodeDescription&)> visitor) const {
+  const auto filter = context.filter();
+  const auto give = [&](const AstNodeDescription& d) {
+    return !d.type || !filter.accepts(d.type) || visitor(d);
+  };
   const auto giveNode = [&](const AstNode* node) {
     if (!name.empty() && nameOf(node) != name) return true;
     if (const auto* segment =
@@ -96,7 +86,7 @@ bool DeploymentScopeProvider::visitCandidates(
                              segment))
       return true;
     auto* d = descriptionOf(node);
-    return !d || !accepts(context, *d) || visitor(*d);
+    return !d || give(*d);
   };
   // Those of a node in the order of `members`, with or without a name.
   const auto giveMembers = [&](const AstNode* node) {
@@ -119,43 +109,27 @@ bool DeploymentScopeProvider::visitCandidates(
   if (auto* local = cursiv::ast_cast<LocalNamedReference>(context.container))
     return local->unsafe || giveMembers(localContext(local));
 
-  // Any other reference: the enclosing scopes, then the visible documents.
-  const auto* doc =
-      context.document
-          ? context.document
-          : (context.container ? context.container->getDocument() : nullptr);
-  const auto give = [&](const AstNodeDescription& d) {
-    return !accepts(context, d) || visitor(d);
-  };
-  const auto hash = cursiv::LocalSymbols::hashName(name);
-  for (const auto* scope = context.container; scope && doc && scope != doc;
-       scope = scope->parent) {
-    if (name.empty()) {
-      for (const auto& d : doc->localSymbols.forContainer(scope))
-        if (!give(d)) return false;
-    } else if (!doc->localSymbols.find(scope, name, hash)
-                    .forEach([&](const AstNodeDescription& d) {
-                      return d.name != name || give(d);
-                    })) {
-      return false;
-    }
+  if (name.empty())
+    return DefaultScopeProvider::visitScopeEntries(context, visitor);
+  return DefaultScopeProvider::visitScopeEntries(context, name, visitor);
+}
+
+bool DeploymentScopeProvider::visitGlobalScope(
+    const ReferenceInfo& context, const cursiv::NameQuery& query,
+    cursiv::FunctionRef<bool(const AstNodeDescription&)> visitor) const {
+  const auto* doc = context.getDocument();
+  const auto* xsmp = dynamic_cast<const XsmpSharedCoreServices*>(&shared);
+  if (!doc || !xsmp || !xsmp->projectManager)
+    return DefaultScopeProvider::visitGlobalScope(context, query, visitor);
+  const auto visible = xsmp->projectManager->getVisibleDocumentIds(*doc);
+  if (query.name.empty()) {
+    if (visible->empty()) return true;
+    const std::vector<cursiv::DocumentId> ids(visible->begin(), visible->end());
+    return shared.indexManager->visitElements(nullptr, ids, visitor);
   }
-  std::shared_ptr<const std::unordered_set<cursiv::DocumentId>> visible;
-  if (doc)
-    if (auto* shared =
-            dynamic_cast<const XsmpSharedCoreServices*>(&services.shared());
-        shared && shared->projectManager)
-      visible = shared->projectManager->getVisibleDocumentIds(*doc);
-  auto& index = *services.shared().indexManager;
-  if (name.empty()) {
-    std::vector<cursiv::DocumentId> ids;
-    if (visible) ids.assign(visible->begin(), visible->end());
-    return index.visitElements(nullptr, ids, give);
-  }
-  return index.visitByName(
-      name, true, {}, *services.astReflection,
-      [&](const AstNodeDescription& d) {
-        return (visible && !visible->contains(d.documentId)) || give(d);
+  return DefaultScopeProvider::visitGlobalScope(
+      context, query, [&](const AstNodeDescription& entry) {
+        return !visible->contains(entry.documentId) || visitor(entry);
       });
 }
 

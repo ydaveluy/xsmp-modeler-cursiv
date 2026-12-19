@@ -38,17 +38,19 @@ struct DeploymentWorld {
     return shared.serviceRegistry
         ->getServices(std::string("file:///workspace/test.")
                       + std::string(extension))
-        .parser->parse(texts.emplace_back(text));
+        .parser->parse(texts.emplace_back(text), cursiv::kNoCancel);
   }
 
   std::shared_ptr<cursiv::Document> build(std::string_view extension,
                                           std::string text) {
     auto document = shared.documentFactory->fromString(
         std::move(text),
-        std::string("file:///workspace/test.") + std::string(extension));
+        std::string("file:///workspace/test.") + std::string(extension),
+        cursiv::kNoCancel);
     shared.documents->addDocument(document);
     auto* one = document.get();
-    shared.documentBuilder->build(std::span<cursiv::Document* const>(&one, 1));
+    shared.documentBuilder->build(std::span<cursiv::Document* const>(&one, 1),
+                                  cursiv::kNoCancel);
     return document;
   }
 };

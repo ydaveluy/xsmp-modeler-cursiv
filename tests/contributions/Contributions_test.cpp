@@ -69,9 +69,10 @@ TEST(Contributions, OldNamesOfTheBuiltinsResolveAndWarn) {
     xsmp::registerLanguages(*shared);
     auto document = shared->documents->createDocument(
         "file:///registry/xsmp.project",
-        std::string("project 'Old'\n") + line + "\n");
+        std::string("project 'Old'\n") + line + "\n", cursiv::kNoCancel);
     cursiv::Document* selected[]{document.get()};
-    shared->documentBuilder->build(selected, {.validation = true});
+    shared->documentBuilder->build(selected, cursiv::kNoCancel,
+                                   {.validation = true});
     auto warned = false;
     for (const auto& diagnostic : document->diagnostics) {
       EXPECT_NE(diagnostic.severity, cursiv::DiagnosticSeverity::Error)
@@ -86,13 +87,16 @@ TEST(Contributions, NonFileProjectDoesNotDereferenceAnEmptyOutputPath) {
   auto shared = xsmp::createXsmpSharedServices();
   xsmp::registerLanguages(*shared);
   auto document = shared->documents->createDocument(
-      "untitled:///registry/xsmp.project", "project 'Virtual'\n");
+      "untitled:///registry/xsmp.project", "project 'Virtual'\n",
+      cursiv::kNoCancel);
   cursiv::Document* selected[]{document.get()};
-  shared->documentBuilder->build(selected, {.validation = false});
+  shared->documentBuilder->build(selected, cursiv::kNoCancel,
+                                 {.validation = false});
   const auto* project =
       cursiv::ast_cast<xsmp::Project>(document->parseResult.value);
   ASSERT_NE(project, nullptr);
-  const auto report = xsmp::generateProject(*shared, *project);
+  const auto report =
+      xsmp::generateProject(*shared, *project, cursiv::kNoCancel);
   EXPECT_TRUE(report.object().get("generatedProjects").array().empty());
   ASSERT_EQ(report.object().get("failures").array().size(), 1);
   EXPECT_NE(
@@ -175,7 +179,8 @@ struct GeneratingProject {
 
   // Generates, and returns the failure it reports, if any.
   [[nodiscard]] std::string generate() const {
-    const auto report = xsmp::generateProject(*shared, *project);
+    const auto report =
+        xsmp::generateProject(*shared, *project, cursiv::kNoCancel);
     const auto& failures = report.object().get("failures").array();
     return failures.empty()
                ? std::string{}
@@ -285,7 +290,8 @@ TEST(Contributions, AFailedGenerationKeepsThePreviousFiles) {
         throw std::runtime_error("generation failure");
       });
   (void)state.directory.write("test-gen/previous.txt", "previous");
-  const auto report = xsmp::generateProject(*state.shared, *state.project);
+  const auto report =
+      xsmp::generateProject(*state.shared, *state.project, cursiv::kNoCancel);
   ASSERT_EQ(report.object().get("failures").array().size(), 1);
   EXPECT_EQ(xsmp::readFile(state.directory.path / "test-gen/previous.txt"),
             "previous");
@@ -300,7 +306,7 @@ TEST(Contributions, AGenerationCancelledBeforeItStartsKeepsThePreviousFiles) {
   (void)state.directory.write("test-gen/previous.txt", "previous");
   std::stop_source source;
   source.request_stop();
-  EXPECT_THROW((void)xsmp::generateProject(*state.shared, *state.project, {},
+  EXPECT_THROW((void)xsmp::generateProject(*state.shared, *state.project,
                                            source.get_token()),
                cursiv::OperationCancelled);
   EXPECT_FALSE(generated);
@@ -315,8 +321,8 @@ TEST(Contributions, AGenerationThatHasStartedGoesToItsEnd) {
         source.request_stop();
       });
   (void)state.directory.write("test-gen/previous.txt", "previous");
-  const auto report = xsmp::generateProject(*state.shared, *state.project, {},
-                                            source.get_token());
+  const auto report =
+      xsmp::generateProject(*state.shared, *state.project, source.get_token());
   EXPECT_EQ(report.object().get("generatedProjects").array().size(), 1u);
   EXPECT_FALSE(
       std::filesystem::exists(state.directory.path / "test-gen/previous.txt"));
@@ -332,7 +338,8 @@ TEST(Contributions, ASuccessfulGenerationRemovesOnlyWhatItDidNotProduce) {
   (void)state.directory.write("test-gen/stale.txt", "stale");
   (void)state.directory.write("test-gen/old/deep/stale.txt", "stale");
   (void)state.directory.write("outside/stale.txt", "user file");
-  const auto report = xsmp::generateProject(*state.shared, *state.project);
+  const auto report =
+      xsmp::generateProject(*state.shared, *state.project, cursiv::kNoCancel);
   ASSERT_EQ(report.object().get("generatedProjects").array().size(), 1);
   EXPECT_EQ(xsmp::readFile(folder / "kept/produced.txt"), "new");
   EXPECT_FALSE(std::filesystem::exists(folder / "stale.txt"));
@@ -367,7 +374,8 @@ TEST(Contributions, NestedSmpErrorsFollowProjectDependencies) {
     ASSERT_EQ(errors.size(), dependsOnInner ? 1u : 0u);
     if (dependsOnInner)
       EXPECT_EQ(errors.front().first, cursiv::pathToFileUri(broken.string()));
-    const auto report = xsmp::generateProject(*shared, *project);
+    const auto report =
+        xsmp::generateProject(*shared, *project, cursiv::kNoCancel);
     EXPECT_EQ(report.object().get("generatedProjects").array().size(),
               dependsOnInner ? 0u : 1u);
     EXPECT_EQ(report.object().get("skippedProjects").array().size(),
@@ -388,9 +396,8 @@ TEST(Contributions, ReportsSmpWarningsOfVisibleSourcesOnly) {
       R"(<Schedule xmlns="http://www.ecss.nl/smp/2025/Smdl/Schedule" Name="Plan" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Task Name="Main"><Activity xsi:type="Schedule:Unknown"/></Task></Schedule>)");
   cursiv::initializeRoot(directory.path.string(), *shared);
   const auto project = [&](const char* name) {
-    const auto document =
-        shared->documents->getDocument(cursiv::pathToFileUri(
-            (directory.path / name / "xsmp.project").string()));
+    const auto document = shared->documents->getDocument(cursiv::pathToFileUri(
+        (directory.path / name / "xsmp.project").string()));
     return cursiv::ast_cast<xsmp::Project>(document->parseResult.value);
   };
   EXPECT_TRUE(xsmp::projectSourceWarnings(*shared, *project("App")).empty());
@@ -456,7 +463,8 @@ std::vector<std::string> wrapperErrors(std::string_view profile,
       "file:///wrappers/xsmp.project",
       "project 'Wrappers' using 'ECSS_SMP_2025' source 'model'"
           + (profile.empty() ? std::string()
-                             : " profile '" + std::string(profile) + "'"));
+                             : " profile '" + std::string(profile) + "'"),
+      cursiv::kNoCancel);
   const auto text =
       "catalogue Wrappers namespace wrappers {\n"
       "/** @uuid 86000000-0000-4000-8000-000000000602 */ public struct Pair "
@@ -475,7 +483,7 @@ std::vector<std::string> wrapperErrors(std::string_view profile,
       + (type.empty() ? std::string("Int32") : std::string(type))
       + " value -> " + name + "\n} }";
   auto catalogue = shared.documents->createDocument(
-      "file:///wrappers/model/Wrappers.xsmpcat", text);
+      "file:///wrappers/model/Wrappers.xsmpcat", text, cursiv::kNoCancel);
   xsmp::buildDocuments(*shared.documentBuilder, std::vector{project, catalogue},
                        {.validation = true});
   std::vector<std::string> errors;
@@ -599,7 +607,8 @@ TEST(Contributions, SmpToolAsksForAttributeDefaults) {
     auto project = shared.documents->createDocument(
         "file:///attributes/xsmp.project",
         std::string("project 'Attributes' using 'ECSS_SMP_2025' source 'src'")
-            + (tool ? " tool 'smp'" : ""));
+            + (tool ? " tool 'smp'" : ""),
+        cursiv::kNoCancel);
     auto catalogue = shared.documents->createDocument(
         "file:///attributes/src/Attributes.xsmpcat",
         std::string("catalogue Attributes namespace ns {\n"
@@ -607,7 +616,7 @@ TEST(Contributions, SmpToolAsksForAttributeDefaults) {
                     " * @usage Model */ public attribute Bool Tag")
             + value
             + "\n/** @uuid 33000000-0000-4000-8000-000000000002 */ @Tag(true) "
-              "public model Model {} }");
+              "public model Model {} }", cursiv::kNoCancel);
     xsmp::buildDocuments(*shared.documentBuilder,
                          std::vector{project, catalogue}, {.validation = true});
     for (const auto& d : catalogue->diagnostics)

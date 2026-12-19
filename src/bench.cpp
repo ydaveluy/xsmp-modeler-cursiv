@@ -7,5 +7,5 @@
 
 int main(int argc, char** argv) {
   return cursiv::bench::runLanguage<xsmp::XsmpSharedServices,
-                                     xsmp::registerLanguageServer>(argc, argv);
+                                    xsmp::registerLanguageServer>(argc, argv);
 }

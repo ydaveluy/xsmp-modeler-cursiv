@@ -26,7 +26,8 @@ void buildAndLink(cursiv::SharedCoreServices& shared,
 
 Doc makeDoc(cursiv::SharedCoreServices& shared, std::string uri,
             std::string text) {
-  return shared.documents->createDocument(std::move(uri), std::move(text));
+  return shared.documents->createDocument(std::move(uri), std::move(text),
+                                          cursiv::kNoCancel);
 }
 
 }  // namespace
@@ -113,9 +114,9 @@ TEST(XsmpprojectScopeComputation,
         == "Deprecated: Use the \"tas-mdk\" profile instead.") {
       warning = true;
       EXPECT_EQ(diagnostic.severity, cursiv::DiagnosticSeverity::Warning);
-      EXPECT_NE(
-          std::ranges::find(diagnostic.tags, cursiv::DiagnosticTag::Deprecated),
-          diagnostic.tags.end());
+      const auto& tags = diagnostic.details.read().tags;
+      EXPECT_NE(std::ranges::find(tags, cursiv::DiagnosticTag::Deprecated),
+                tags.end());
     }
   }
   EXPECT_TRUE(warning);

@@ -7,14 +7,16 @@ namespace xsmp {
 // The link base language (`.xsmplnk`): connections between component instances,
 // written apart from the assembly.
 struct Xsmplnk : cursiv::extends<DeploymentRules> {
-  // At the start of a block, a link kind can also be the first name of its path.
+  // At the start of a block, a link kind can also be the first name of its
+  // path.
   struct StatementWord
       : rule<assign<&xsmp::ConcretePathNamedSegment::reference>(
                  kw<"event"> | kw<"field"> | kw<"interface">)
              + &(path_dot | lit<"/"> | lit<"["> | lit<"{">)> {};
 
   struct ComponentLinkBase
-      : rule<assign<&xsmp::ComponentLinkBase::name>(word_path<StatementWord> | ref<Path>)
+      : rule<assign<&xsmp::ComponentLinkBase::name>(word_path<StatementWord>
+                                                    | ref<Path>)
              + lit<"{">
              + many(append<&xsmp::ComponentLinkBase::elements>(
                  ref<Link> | ref<ComponentLinkBase>))

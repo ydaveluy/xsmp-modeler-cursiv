@@ -14,15 +14,15 @@ class XsmpcatTypeHierarchyProvider final
 
   std::vector<::lsp::TypeHierarchyItem> prepareTypeHierarchy(
       const cursiv::Document&, ::lsp::Position,
-      const cursiv::CancellationToken& = {}) const override;
+      const cursiv::CancellationToken&) const override;
 
   std::vector<::lsp::TypeHierarchyItem> supertypes(
       const ::lsp::TypeHierarchyItem&,
-      const cursiv::CancellationToken& = {}) const override;
+      const cursiv::CancellationToken&) const override;
 
   std::vector<::lsp::TypeHierarchyItem> subtypes(
       const ::lsp::TypeHierarchyItem&,
-      const cursiv::CancellationToken& = {}) const override;
+      const cursiv::CancellationToken&) const override;
 
  private:
   const cursiv::CoreServices& _core;

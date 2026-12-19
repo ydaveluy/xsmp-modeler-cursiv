@@ -46,13 +46,12 @@ const TemplateParameter* findParameter(const Node* node,
           configuration->parent);
     }
     for (auto* current = configuration; current;
-         current = cursiv::containerOfType<ComponentConfiguration>(
-             current->parent)) {
+         current =
+             cursiv::containerOfType<ComponentConfiguration>(current->parent)) {
       if (auto* found = parameter(current->context.get<Assembly>(), name))
         return found;
       if (auto* target = pathTarget(current->name)) {
-        if (auto* instance =
-                cursiv::containerOfType<AssemblyInstance>(target))
+        if (auto* instance = cursiv::containerOfType<AssemblyInstance>(target))
           if (auto* found = parameter(instance->assembly.get(), name))
             return found;
         if (auto* found =

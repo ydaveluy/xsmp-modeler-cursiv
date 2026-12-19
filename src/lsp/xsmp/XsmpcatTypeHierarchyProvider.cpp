@@ -72,10 +72,10 @@ std::optional<::lsp::TypeHierarchyItem> makeItem(
   }
 
   item.uri = ::lsp::DocumentUri::parse(document->uri);
-  item.range = cursiv::toLsp(
-      document->textDocument().rangeAt(record.begin, record.end));
-  item.selectionRange = cursiv::toLsp(
-      document->textDocument().rangeAt(name.begin(), name.end()));
+  item.range =
+      cursiv::toLsp(document->textDocument().rangeAt(record.begin, record.end));
+  item.selectionRange =
+      cursiv::toLsp(document->textDocument().rangeAt(name.begin(), name.end()));
   return item;
 }
 
@@ -97,9 +97,9 @@ XsmpcatTypeHierarchyProvider::prepareTypeHierarchy(
 std::vector<::lsp::TypeHierarchyItem> XsmpcatTypeHierarchyProvider::supertypes(
     const ::lsp::TypeHierarchyItem& item,
     const cursiv::CancellationToken& token) const {
-  const auto* node = cursiv::hierarchyNodeOfItem(
-      *_core.shared().documents, *_core.references, item.uri,
-      item.selectionRange.start, token);
+  const auto* node =
+      cursiv::hierarchyNodeOfItem(*_core.shared().documents, *_core.references,
+                                  item.uri, item.selectionRange.start, token);
   const auto* type = cursiv::ast_cast<Type>(node);
   std::vector<::lsp::TypeHierarchyItem> result;
   if (!type) return result;
@@ -113,9 +113,9 @@ std::vector<::lsp::TypeHierarchyItem> XsmpcatTypeHierarchyProvider::supertypes(
 std::vector<::lsp::TypeHierarchyItem> XsmpcatTypeHierarchyProvider::subtypes(
     const ::lsp::TypeHierarchyItem& item,
     const cursiv::CancellationToken& token) const {
-  const auto* node = cursiv::hierarchyNodeOfItem(
-      *_core.shared().documents, *_core.references, item.uri,
-      item.selectionRange.start, token);
+  const auto* node =
+      cursiv::hierarchyNodeOfItem(*_core.shared().documents, *_core.references,
+                                  item.uri, item.selectionRange.start, token);
   const auto* type = cursiv::ast_cast<Type>(node);
   std::vector<::lsp::TypeHierarchyItem> result;
   if (!cursiv::ast_cast<LanguageType>(type)) return result;

@@ -61,8 +61,8 @@ void XsmpCodeActionProvider::appendCodeActions(
     const auto code = diagnosticCode(diagnostic);
     const auto begin = document.textDocument().offsetAt(
         cursiv::fromLsp(diagnostic.range.start));
-    const auto end = document.textDocument().offsetAt(
-        cursiv::fromLsp(diagnostic.range.end));
+    const auto end =
+        document.textDocument().offsetAt(cursiv::fromLsp(diagnostic.range.end));
 
     if (code == InvalidUuid || code == DuplicatedUuid) {
       add("Generate new UUID.", diagnostic, diagnostic.range, newUuid());

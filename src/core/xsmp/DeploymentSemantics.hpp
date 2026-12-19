@@ -123,10 +123,9 @@ bool elementsNamed(const AstNode& type, const List& list, std::string_view name,
   const auto* document = type.getDocument();
   if (document && !name.empty()
       && document->state.load() >= cursiv::DocumentState::ComputedScopes)
-    return document->localSymbols
-        .find(&type, name, cursiv::LocalSymbols::hashName(name))
-        .forEach([&](const AstNodeDescription& d) {
-          return d.name != name || yield(static_cast<const AstNode*>(d.node));
+    return document->localSymbols.visitNamed(
+        &type, {name, true}, [&](const AstNodeDescription& d) {
+          return yield(static_cast<const AstNode*>(d.node));
         });
   for (auto* element : list)
     if (element && nameOf(element) == name && !yield(element)) return false;
@@ -316,6 +315,6 @@ std::optional<std::string> concreteName(const NamedElement& node,
 
 // `members`, without the template, for the named elements only.
 bool visitProperties(const AstNode* node,
-                  cursiv::FunctionRef<bool(const NamedElement&)> visitor);
+                     cursiv::FunctionRef<bool(const NamedElement&)> visitor);
 
 }  // namespace xsmp

@@ -444,7 +444,7 @@ ProcessResult runProcess(std::span<const std::string> command,
     }
   };
   const auto whileRunning = [&] {
-      if (options.timeout.count()
+    if (options.timeout.count()
         && std::chrono::steady_clock::now() - started >= options.timeout)
       throw ProcessError(ProcessError::Kind::TimedOut,
                          "The process timed out after "

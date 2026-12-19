@@ -28,9 +28,10 @@ TEST(CommonGrammar, AnyBlankSeparatesTokensInEveryLanguage) {
     const auto document = shared->documents->createDocument(
         "file:///whitespace/" + std::to_string(sequence++) + "/"
             + std::string(file),
-        text);
+        text, cursiv::kNoCancel);
     cursiv::Document* input[]{document.get()};
-    shared->documentBuilder->build(input, {.validation = false});
+    shared->documentBuilder->build(input, cursiv::kNoCancel,
+                                   {.validation = false});
     return document->parseResult.accepted
            && document->parseResult.diagnostics.empty();
   };
@@ -57,9 +58,11 @@ TEST(CommonGrammar, CarriageReturnLineFeedIsABlankInEveryLanguage) {
   unsigned sequence = 0;
   for (const auto& [file, source] : sources) {
     const auto document = shared->documents->createDocument(
-        "file:///crlf/" + std::to_string(sequence++) + "/" + file, source);
+        "file:///crlf/" + std::to_string(sequence++) + "/" + file, source,
+        cursiv::kNoCancel);
     cursiv::Document* input[]{document.get()};
-    shared->documentBuilder->build(input, {.validation = false});
+    shared->documentBuilder->build(input, cursiv::kNoCancel,
+                                   {.validation = false});
     EXPECT_TRUE(document->parseResult.accepted
                 && document->parseResult.diagnostics.empty())
         << file;

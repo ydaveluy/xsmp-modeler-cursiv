@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include <cursiv/validation/Diagnostic.hpp>
 #include <cursiv/utils/UriUtils.hpp>
+#include <cursiv/validation/Diagnostic.hpp>
 #include <cursiv/workspace/Document.hpp>
 #include <cursiv/workspace/Documents.hpp>
 #include <memory>
@@ -29,7 +29,8 @@ struct Fixture {
   }
 
   Doc add(std::string uri, std::string text) {
-    return shared->documents->createDocument(std::move(uri), std::move(text));
+    return shared->documents->createDocument(std::move(uri), std::move(text),
+                                             cursiv::kNoCancel);
   }
 
   void build(const std::vector<Doc>& docs) {
@@ -154,9 +155,10 @@ TEST(XsmpprojectValidator, DuplicatedProjectName) {
   ASSERT_NE(diagnostic, nullptr);
   // relatedInformation points at the OTHER project's declaration (its
   // document).
-  ASSERT_EQ(diagnostic->relatedInformation.size(), 1U);
-  EXPECT_EQ(diagnostic->relatedInformation[0].uri, "file:///b/xsmp.project");
-  EXPECT_EQ(diagnostic->relatedInformation[0].message, "Same");
+  ASSERT_EQ(diagnostic->details.read().relatedInformation.size(), 1U);
+  EXPECT_EQ(diagnostic->details.read().relatedInformation[0].uri,
+            "file:///b/xsmp.project");
+  EXPECT_EQ(diagnostic->details.read().relatedInformation[0].message, "Same");
 }
 
 // --- Profile / tool references ---------------------------------------------
@@ -267,10 +269,9 @@ TEST(XsmpprojectValidator, SourcePathDoesNotExist) {
 // directory matters.
 TEST(XsmpprojectValidator, SourcePathExists) {
   Fixture fx;
-  auto doc =
-      fx.add(cursiv::pathToFileUri(std::string(XSMP_FIXTURES_DIR)
-                                      + "/core/xsmpproject/xsmp.project"),
-             "project 'P'\nsource 'smdl'\n");
+  auto doc = fx.add(cursiv::pathToFileUri(std::string(XSMP_FIXTURES_DIR)
+                                          + "/core/xsmpproject/xsmp.project"),
+                    "project 'P'\nsource 'smdl'\n");
   fx.build({doc});
   EXPECT_FALSE(hasError(doc, "does not exist"));
 }

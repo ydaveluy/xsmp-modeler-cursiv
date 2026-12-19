@@ -17,7 +17,7 @@ void buildDocuments(cursiv::DocumentBuilder& builder,
                     const cursiv::BuildOptions& options = {}) {
   std::vector<cursiv::Document*> raw;
   for (const auto& document : documents) raw.push_back(document.get());
-  builder.build(raw, options);
+  builder.build(raw, cursiv::kNoCancel, options);
 }
 
 inline std::shared_ptr<cursiv::Document> parsePath(
@@ -29,10 +29,11 @@ inline std::shared_ptr<cursiv::Document> parsePath(
   std::ostringstream text;
   text << file.rdbuf();
   const auto uri = cursiv::pathToFileUri(std::string(path));
-  auto document = language.shared().documents->createDocument(uri, text.str());
+  auto document = language.shared().documents->createDocument(
+      uri, text.str(), cursiv::kNoCancel);
   auto* raw = document.get();
-  language.shared().documentBuilder->build(std::span(&raw, 1),
-                                           {.validation = validation});
+  language.shared().documentBuilder->build(
+      std::span(&raw, 1), cursiv::kNoCancel, {.validation = validation});
   return document;
 }
 

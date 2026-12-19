@@ -561,9 +561,10 @@ TEST(XsmpcatScopeProvider, RelinkingKeepsTheDottedNamesOfTheParse) {
   auto& shared = ws.shared();
   const auto document = shared.documents->createDocument(
       "file:///dotted/a.xsmpcat",
-      "catalogue A namespace outer { namespace inner { enum E { One } } }");
+      "catalogue A namespace outer { namespace inner { enum E { One } } }",
+      cursiv::kNoCancel);
   auto* raw = document.get();
-  shared.documentBuilder->build(std::span(&raw, 1));
+  shared.documentBuilder->build(std::span(&raw, 1), cursiv::kNoCancel);
   ASSERT_NE(cursiv::ast_cast<xsmp::Catalogue>(document->parseResult.value),
             nullptr);
   // A new parse makes a new catalogue, so it is read each time.
@@ -578,7 +579,7 @@ TEST(XsmpcatScopeProvider, RelinkingKeepsTheDottedNamesOfTheParse) {
   EXPECT_TRUE(before.contains("outer.inner.E.One")) << before.size();
   shared.documentBuilder->resetToState(*document,
                                        cursiv::DocumentState::ComputedScopes);
-  shared.documentBuilder->update({}, {});
+  shared.documentBuilder->update({}, {}, cursiv::kNoCancel);
   ASSERT_GE(document->state.load(), cursiv::DocumentState::IndexedReferences);
   EXPECT_EQ(dotted(), before);
 

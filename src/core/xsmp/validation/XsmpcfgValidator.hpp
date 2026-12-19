@@ -19,28 +19,15 @@ class XsmpcfgValidator final : public DeploymentValidator {
 
 template <typename Services>
 void registerXsmpcfgValidationChecks(Services& services) {
-  using Registry = cursiv::ValidationRegistry;
-  auto& registry = *services.validationRegistry;
-  auto& validator = *services.validator;
-  registry.registerChecks({
-      Registry::makeValidationCheck<&XsmpcfgValidator::checkPath>(validator),
-      Registry::makeValidationCheck<&XsmpcfgValidator::checkFieldValue>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcfgValidator::checkIntValue>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcfgValidator::checkFloatValue>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcfgValidator::checkArrayValue>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcfgValidator::checkChar8Value>(
-          validator),
-      Registry::makeValidationCheck<&XsmpcfgValidator::checkConfiguration>(
-          validator),
-      Registry::makeValidationCheck<
-          &XsmpcfgValidator::checkComponentConfiguration>(validator),
-      Registry::makeValidationCheck<&XsmpcfgValidator::checkConfigurationUsage>(
-          validator),
-  });
+  cursiv::ValidationRegistry& registry = *services.validationRegistry;
+  const auto& validator = *services.validator;
+  registry.registerChecks<
+      &XsmpcfgValidator::checkPath, &XsmpcfgValidator::checkFieldValue,
+      &XsmpcfgValidator::checkIntValue, &XsmpcfgValidator::checkFloatValue,
+      &XsmpcfgValidator::checkArrayValue, &XsmpcfgValidator::checkChar8Value,
+      &XsmpcfgValidator::checkConfiguration,
+      &XsmpcfgValidator::checkComponentConfiguration,
+      &XsmpcfgValidator::checkConfigurationUsage>(validator);
 }
 
 }  // namespace xsmp

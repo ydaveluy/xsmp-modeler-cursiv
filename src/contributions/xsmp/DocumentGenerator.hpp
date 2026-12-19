@@ -30,7 +30,7 @@ std::vector<std::pair<std::string, std::string>> projectSourceWarnings(
 // cleaned) and `failures`. A failure while generating is reported; a
 // cancellation is thrown.
 Json generateProject(XsmpSharedCoreServices&, const Project&,
-                     const std::filesystem::path& output = {},
-                     const cursiv::CancellationToken& = {});
+                     const cursiv::CancellationToken&,
+                     const std::filesystem::path& output = {});
 
 }  // namespace xsmp

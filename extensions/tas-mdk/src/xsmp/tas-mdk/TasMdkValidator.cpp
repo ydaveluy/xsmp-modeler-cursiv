@@ -182,7 +182,8 @@ void TasMdkValidator::checkOperation(const Operation& operation,
                                      cursiv::ValidationAcceptor& accept) const {
   if (!cursiv::ast_cast<Component>(operation.parent)) return;
   if (getRealVisibility(operation) == Visibility::Public)
-    accept.error(operation, "An operation cannot be public in Gram environment.")
+    accept
+        .error(operation, "An operation cannot be public in Gram environment.")
         .property<&Operation::modifiers>();
   if (!operation.name.starts_with("ope_"))
     accept.error(operation, "The name of an operation must start with 'ope_'.")
@@ -217,31 +218,16 @@ void TasMdkValidator::checkClass(const Class& clazz,
 
 void registerTasMdkValidationChecks(
     XsmpcatCoreServices& services, const cursiv::ValidationCategory& category) {
-  using Registry = cursiv::ValidationRegistry;
   // It holds nothing, so one serves every workspace.
   static const TasMdkValidator validator;
-  services.validationRegistry->registerChecks(
-      {Registry::makeValidationCheck<&TasMdkValidator::checkField>(validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkCatalogue>(
-           validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkModel>(validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkService>(validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkEventType>(
-           validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkEventSource>(
-           validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkEventSink>(
-           validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkEntryPoint>(
-           validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkReference>(
-           validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkOperation>(
-           validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkProperty>(
-           validator),
-       Registry::makeValidationCheck<&TasMdkValidator::checkClass>(validator)},
-      &category);
+  services.validationRegistry->registerChecks<
+      &TasMdkValidator::checkField, &TasMdkValidator::checkCatalogue,
+      &TasMdkValidator::checkModel, &TasMdkValidator::checkService,
+      &TasMdkValidator::checkEventType, &TasMdkValidator::checkEventSource,
+      &TasMdkValidator::checkEventSink, &TasMdkValidator::checkEntryPoint,
+      &TasMdkValidator::checkReference, &TasMdkValidator::checkOperation,
+      &TasMdkValidator::checkProperty, &TasMdkValidator::checkClass>(validator,
+                                                                     &category);
 }
 
 }  // namespace xsmp

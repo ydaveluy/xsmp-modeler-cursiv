@@ -226,7 +226,8 @@ struct ImportedProject {
       if (document->state >= cursiv::DocumentState::IndexedReferences)
         shared.documentBuilder->resetToState(
             *document, cursiv::DocumentState::IndexedReferences);
-    shared.documentBuilder->build(documents, {.validation = true});
+    shared.documentBuilder->build(documents, cursiv::kNoCancel,
+                                  {.validation = true});
   }
 
   // The path of `document` in the imported tree. URIs are compared, where a

@@ -25,22 +25,13 @@ class XsmplnkValidator final : public DeploymentValidator {
 
 template <typename Services>
 void registerXsmplnkValidationChecks(Services& services) {
-  using Registry = cursiv::ValidationRegistry;
-  auto& registry = *services.validationRegistry;
-  auto& validator = *services.validator;
-  registry.registerChecks({
-      Registry::makeValidationCheck<&XsmplnkValidator::checkPath>(validator),
-      Registry::makeValidationCheck<&XsmplnkValidator::checkLinkBase>(
-          validator),
-      Registry::makeValidationCheck<&XsmplnkValidator::checkComponentLinkBase>(
-          validator),
-      Registry::makeValidationCheck<&XsmplnkValidator::checkInterfaceLink>(
-          validator),
-      Registry::makeValidationCheck<&XsmplnkValidator::checkEventLink>(
-          validator),
-      Registry::makeValidationCheck<&XsmplnkValidator::checkFieldLink>(
-          validator),
-  });
+  cursiv::ValidationRegistry& registry = *services.validationRegistry;
+  const auto& validator = *services.validator;
+  registry.registerChecks<
+      &XsmplnkValidator::checkPath, &XsmplnkValidator::checkLinkBase,
+      &XsmplnkValidator::checkComponentLinkBase,
+      &XsmplnkValidator::checkInterfaceLink, &XsmplnkValidator::checkEventLink,
+      &XsmplnkValidator::checkFieldLink>(validator);
 }
 
 }  // namespace xsmp

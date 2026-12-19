@@ -7,12 +7,13 @@
 namespace xsmp {
 
 // SMP XML gives every attribute type a default value.
-void SmpValidator::checkAttributeType(const AttributeType& type,
-                                      cursiv::ValidationAcceptor& accept) const {
+void SmpValidator::checkAttributeType(
+    const AttributeType& type, cursiv::ValidationAcceptor& accept) const {
   if (!type.default_)
     accept
-        .warning(type, "SMP export requires a default value for attribute "
-                       "types.")
+        .warning(type,
+                 "SMP export requires a default value for attribute "
+                 "types.")
         .property<&AttributeType::name>();
 }
 
@@ -26,20 +27,16 @@ void SmpValidator::checkModelInstance(
 
 void registerSmpValidationChecks(XsmpSharedCoreServices& services,
                                  const cursiv::ValidationCategory& category) {
-  using Registry = cursiv::ValidationRegistry;
   // It holds nothing, so one serves every workspace.
   static const SmpValidator validator;
   services.serviceRegistry->getServices({}, "xsmpcat")
-      .validationRegistry->registerChecks(
-          {Registry::makeValidationCheck<&SmpValidator::checkAttributeType>(
-              validator)},
-          &category);
+      .validationRegistry->registerChecks<&SmpValidator::checkAttributeType>(
+          validator, &category);
   if (const auto* assembly =
           services.serviceRegistry->findServices({}, "xsmpasb"))
-    assembly->validationRegistry->registerChecks(
-        {Registry::makeValidationCheck<&SmpValidator::checkModelInstance>(
-            validator)},
-        &category);
+    assembly->validationRegistry
+        ->registerChecks<&SmpValidator::checkModelInstance>(validator,
+                                                            &category);
 }
 
 }  // namespace xsmp

@@ -101,9 +101,7 @@ XsmpcatScopeComputation::collectExportedSymbols(
   if (catalogue == nullptr) return {};
 
   std::vector<cursiv::AstNodeDescription> exported;
-  if (auto description = services.astNodeDescriptionProvider->createDescription(
-          *catalogue, {}, &document))
-    exported.push_back(*std::move(description));
+  addExportedSymbol(*catalogue, exported, document);
 
   for (Namespace* const ns : catalogue->elements) {
     if (ns == nullptr || ns->name.empty()) continue;
@@ -114,7 +112,7 @@ XsmpcatScopeComputation::collectExportedSymbols(
 }
 
 std::vector<cursiv::AstNodeDescription> XsmpcatScopeComputation::qualifyInto(
-    Namespace& ns, cursiv::LocalSymbols& symbols,
+    Namespace& ns, cursiv::LocalSymbols::Builder& symbols,
     const cursiv::Document& document,
     const cursiv::CancellationToken& cancelToken) const {
   std::vector<cursiv::AstNodeDescription> contributed;
@@ -125,7 +123,7 @@ std::vector<cursiv::AstNodeDescription> XsmpcatScopeComputation::qualifyInto(
       for (const auto& inner :
            qualifyInto(*nested, symbols, document, cancelToken)) {
         auto dotted = inner;
-        dotted.name = document.keepText(nested->name, ".", inner.name);
+        dotted.name = symbols.keepText(nested->name, ".", inner.name);
         // A sibling of the nested namespace names it dotted from here.
         symbols.add(&ns, dotted);
         contributed.push_back(std::move(dotted));
@@ -138,7 +136,8 @@ std::vector<cursiv::AstNodeDescription> XsmpcatScopeComputation::qualifyInto(
           [&](cursiv::AstNode& member, std::string_view leaf) {
             auto description =
                 services.astNodeDescriptionProvider->createDescription(
-                    member, document.keepText(element->name, ".", leaf), &document);
+                    member, symbols.keepText(element->name, ".", leaf),
+                    &document);
             if (!description) return;
             symbols.add(&ns, *description);
             contributed.push_back(*std::move(description));
@@ -156,7 +155,7 @@ std::vector<cursiv::AstNodeDescription> XsmpcatScopeComputation::qualifyInto(
 cursiv::LocalSymbols XsmpcatScopeComputation::collectLocalSymbols(
     const cursiv::Document& document,
     const cursiv::CancellationToken& cancelToken) const {
-  cursiv::LocalSymbols symbols;
+  cursiv::LocalSymbols::Builder symbols;
   symbols.reserve(document.parseResult.nodes().size() / 4);
 
   // Every named node in its own container, which is the default's answer and
@@ -170,13 +169,12 @@ cursiv::LocalSymbols XsmpcatScopeComputation::collectLocalSymbols(
     for (Namespace* const ns : catalogue->elements) {
       if (ns == nullptr || ns->name.empty()) continue;
       for (auto inner : qualifyInto(*ns, symbols, document, cancelToken)) {
-        inner.name = document.keepText(ns->name, ".", inner.name);
+        inner.name = symbols.keepText(ns->name, ".", inner.name);
         symbols.add(catalogue, std::move(inner));
       }
     }
   }
-  symbols.buildIndex();
-  return symbols;
+  return symbols.build();
 }
 
 }  // namespace xsmp
