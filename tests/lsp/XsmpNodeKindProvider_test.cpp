@@ -21,9 +21,9 @@ TEST(XsmpNodeKindProvider, NodeKinds) {
   xsmp::XsmpNodeKindProvider provider;
   xsmp::Task task;
   task.type = &cursiv::kAstTypeTag<xsmp::Task>;
-  EXPECT_EQ(provider.getSymbolKind(task), ::lsp::SymbolKind::Method);
+  EXPECT_EQ(provider.getSymbolKind(task), cursiv::lsp::SymbolKind::Method);
   xsmp::Assembly assembly;
   assembly.type = &cursiv::kAstTypeTag<xsmp::Assembly>;
   EXPECT_EQ(provider.getCompletionItemKind(assembly),
-            ::lsp::CompletionItemKind::File);
+            cursiv::lsp::CompletionItemKind::File);
 }

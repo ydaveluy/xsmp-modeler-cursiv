@@ -1,7 +1,8 @@
 #include <gtest/gtest.h>
-#include <lsp/types.h>
 
 #include <cursiv/navigation/RenameProvider.hpp>
+#include <cursiv/protocol/Types.hpp>
+#include <cursiv/rpc/RequestError.hpp>
 #include <string>
 #include <string_view>
 
@@ -17,16 +18,16 @@ std::string renameFirst(xsmp::TestWorkspace& ws, const std::string& text,
   if (result.document == nullptr) {
     return "<no document>";
   }
-  const auto position =
-      cursiv::toLsp(result.document->textDocument().positionAt(
-          static_cast<cursiv::TextOffset>(text.find(symbol))));
+  const auto position = result.document->textDocument().positionAt(
+      static_cast<cursiv::TextOffset>(text.find(symbol)));
   const auto edit = ws.language("xsmpcat").renameProvider->rename(
       *result.document, position, newName, cursiv::kNoCancel);
   if (!edit.has_value() || !edit->changes.has_value()
       || edit->changes->empty()) {
     return "<no edit>";
   }
-  return xsmp::applyTextEdits(*result.document, edit->changes->begin()->second);
+  return cursiv::test::applyEdits(*result.document,
+                                  edit->changes->begin()->second);
 }
 
 }  // namespace
@@ -99,10 +100,11 @@ TEST(XsmpRenameProvider, TemplateParameterWithPlaceholdersIsNotRenamedHalfway) {
       "    kids += System{Variant}: n.M\n}\n";
   const auto document =
       xsmp::parse(world, "xsmpasb", text, "file:///r/a.xsmpasb");
-  const auto position = cursiv::toLsp(document->textDocument().positionAt(
-      static_cast<cursiv::TextOffset>(text.find("Variant"))));
-  EXPECT_FALSE(world.language("xsmpasb").renameProvider->rename(
-      *document, position, "Flavor", cursiv::kNoCancel));
+  const auto position = document->textDocument().positionAt(
+      static_cast<cursiv::TextOffset>(text.find("Variant")));
+  EXPECT_THROW((void)world.language("xsmpasb").renameProvider->rename(
+                   *document, position, "Flavor", cursiv::kNoCancel),
+               cursiv::RequestError);
 }
 
 TEST(XsmpRenameProvider, UnappliedRenamesPreserveTheDocumentAndOutline) {
@@ -118,18 +120,16 @@ TEST(XsmpRenameProvider, UnappliedRenamesPreserveTheDocumentAndOutline) {
   const auto* thing = xsmp::findNamed<xsmp::Structure>(
       catalogue->elements.front()->elements, "Thing");
   ASSERT_NE(thing, nullptr);
-  const auto position =
-      cursiv::toLsp(document->textDocument().positionAt(text.find("Thing")));
+  const auto position = document->textDocument().positionAt(text.find("Thing"));
   const auto& language = world.language("xsmpcat");
   for (const std::string name : {"Renamed", "Third"}) {
     const auto edit = language.renameProvider->rename(*document, position, name,
                                                       cursiv::kNoCancel);
     ASSERT_TRUE(edit && edit->changes);
     ASSERT_EQ(edit->changes->size(), 1u);
-    const auto& edits =
-        edit->changes->at(::lsp::DocumentUri::parse(document->uri));
+    const auto& edits = edit->changes->at(document->uri);
     ASSERT_EQ(edits.size(), 2u);
-    EXPECT_EQ(xsmp::applyTextEdits(*document, edits),
+    EXPECT_EQ(cursiv::test::applyEdits(*document, edits),
               "catalogue Demo namespace demo { public struct " + name
                   + " {} public model Root { field " + name + " value } }");
     EXPECT_EQ(thing->name, "Thing");

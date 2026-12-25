@@ -16,8 +16,6 @@ class XsmpDocumentBuilder final : public cursiv::DefaultDocumentBuilder {
   explicit XsmpDocumentBuilder(XsmpSharedCoreServices& shared);
 
  protected:
-  [[nodiscard]] bool validationIsLanguageWide() const noexcept override;
-
   [[nodiscard]] std::vector<const cursiv::ValidationCategory*>
   findMissingValidationCategories(
       const cursiv::Document& document, const cursiv::CoreServices& language,

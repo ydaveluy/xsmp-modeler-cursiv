@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cursiv/services/ServiceRegistry.hpp>
+#include <cursiv/utils/JsonValue.hpp>
 #include <cursiv/utils/UriUtils.hpp>
 #include <cursiv/workspace/Document.hpp>
 #include <cursiv/workspace/DocumentFactory.hpp>
@@ -143,9 +144,10 @@ std::vector<std::filesystem::path> packageLibraries(
   for (const auto& package : packages) {
     try {
       const auto root = std::filesystem::absolute(package).lexically_normal();
-      const auto metadata = ::lsp::json::parse(readText(root / "package.json"));
+      const auto metadata =
+          cursiv::JsonValue::parse(readText(root / "package.json"));
       for (const auto& entry :
-           metadata.object().get("contributes").object().get("xsmp").array())
+           metadata.object().at("contributes").object().at("xsmp").array())
         if (entry.isObject())
           paths.push_back(packagePath(root, packageHandler(entry.object())));
     } catch (const std::exception&) {
@@ -158,7 +160,8 @@ std::vector<std::filesystem::path> packageLibraries(
 Json Registry::registerPackage(XsmpSharedCoreServices& shared,
                                const std::filesystem::path& packageRoot) {
   const auto root = std::filesystem::absolute(packageRoot).lexically_normal();
-  const auto package = ::lsp::json::parse(readText(root / "package.json"));
+  const auto package =
+      cursiv::JsonValue::parse(readText(root / "package.json"));
   const auto& metadata = package.object();
   const auto* contributes = metadata.find("contributes");
   if (!contributes || !contributes->isObject())
@@ -175,11 +178,11 @@ Json Registry::registerPackage(XsmpSharedCoreServices& shared,
     }
     auto entry = item.object();
     // Complete the entry as an editor client does.
-    entry.insert("extensionId", stringAt(metadata, "publisher", "external")
-                                    + "." + stringAt(metadata, "name"));
-    entry.insert("extensionRoot", root.string());
-    entry.insert("descriptorPath", stringAt(entry, "descriptor"));
-    entry.insert("handlerPath", packageHandler(entry));
+    entry["extensionId"] = stringAt(metadata, "publisher", "external") + "."
+                           + stringAt(metadata, "name");
+    entry["extensionRoot"] = root.string();
+    entry["descriptorPath"] = stringAt(entry, "descriptor");
+    entry["handlerPath"] = packageHandler(entry);
     entries.emplace_back(std::move(entry));
   }
   return registerManifestEntries(shared, entries);
@@ -353,7 +356,7 @@ Json Registry::registerManifestEntries(XsmpSharedCoreServices& shared,
                          {"handlerPath", handlerName},
                          {"phase", phase},
                          {"message", std::string(error.what())}};
-      if (!id.empty()) failure.insert("contributionId", id);
+      if (!id.empty()) failure["contributionId"] = id;
       failures.emplace_back(std::move(failure));
     }
   }

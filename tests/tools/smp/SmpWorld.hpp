@@ -1,7 +1,6 @@
 #pragma once
 
-#include <cursiv/services/CoreServicesFor.hpp>
-#include <cursiv/services/ServiceRegistry.hpp>
+#include <cursiv/services/CoreLanguage.hpp>
 #include <cursiv/services/SharedCoreServices.hpp>
 #include <cursiv/workspace/DocumentBuilder.hpp>
 #include <cursiv/workspace/DocumentFactory.hpp>
@@ -24,9 +23,9 @@ struct SmpWorld {
   XsmpSharedCoreServices& shared = *services;
 
   SmpWorld() {
-    auto catalogue = cursiv::makeDefaultCoreServices(shared, "xsmpcat");
-    generated::Xsmpcat::installGeneratedModule(*catalogue);
-    shared.serviceRegistry->registerServices(std::move(catalogue));
+    cursiv::registerLanguage<cursiv::CoreServices, XsmpSharedCoreServices,
+                             generated::Xsmpcat::installGeneratedModule>(
+        shared);
     registerXsmpasbServices(shared);
     registerXsmpcfgServices(shared);
     registerXsmplnkServices(shared);

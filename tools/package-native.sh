@@ -19,9 +19,6 @@ vscode=$root/vscode
 tas=$root/extensions/tas-mdk
 
 notice() { cp "$1" "$vscode/bin/$2"; }
-source_dir() {
-  sed -n "s/^$1:[A-Z]*=//p" "$build/CMakeCache.txt" | head -n 1
-}
 
 rm -rf "$vscode/bin" "$vscode/server"
 mkdir -p "$vscode/bin"
@@ -29,12 +26,8 @@ server=xsmp_lsp
 [[ $target == win32-* ]] && server=xsmp_lsp.exe
 cp "$build/src/$server" "$vscode/bin/"
 
-# The notices of what the server links in. The WASI libc is not part of it.
-cursiv=$(source_dir CURSIV_SOURCE_DIR)
-[[ -n $cursiv ]] || cursiv=$build/_deps/cursiv-src
-notice "$cursiv/LICENSE" cursiv.LICENSE
-notice "$build/_deps/lsp_framework-src/LICENSE" lsp-framework.LICENSE
-notice "$cursiv/cmake/patches/mimalloc.LICENSE" mimalloc.LICENSE
+# The notices of what the server links in: Cursiv gathers its own in the build.
+cp "$build"/cursiv-licenses/*.LICENSE "$vscode/bin/"
 rm -f "$vscode"/licenses/cloudlibc-* "$vscode"/licenses/musl-*
 
 case $target in

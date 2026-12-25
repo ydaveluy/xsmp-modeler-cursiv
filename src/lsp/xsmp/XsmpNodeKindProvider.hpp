@@ -9,13 +9,9 @@ namespace xsmp {
 // shows as a field.
 class XsmpNodeKindProvider final : public cursiv::NodeKindProvider {
  public:
-  ::lsp::SymbolKind getSymbolKind(const cursiv::AstNode&) const override;
-  ::lsp::SymbolKind getSymbolKind(
-      const cursiv::AstNodeDescription&) const override;
-  ::lsp::CompletionItemKind getCompletionItemKind(
+  cursiv::lsp::SymbolKind getSymbolKind(const cursiv::AstNode&) const override;
+  cursiv::lsp::CompletionItemKind getCompletionItemKind(
       const cursiv::AstNode&) const override;
-  ::lsp::CompletionItemKind getCompletionItemKind(
-      const cursiv::AstNodeDescription&) const override;
 };
 
 }  // namespace xsmp

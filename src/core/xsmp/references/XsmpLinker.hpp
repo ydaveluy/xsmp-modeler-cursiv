@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cursiv/references/DefaultLinker.hpp>
+#include <string>
 
 namespace xsmp {
 
@@ -9,9 +10,9 @@ class XsmpLinker final : public cursiv::DefaultLinker {
  public:
   using DefaultLinker::DefaultLinker;
 
-  [[nodiscard]] cursiv::LinkingError createLinkingError(
-      const cursiv::ReferenceInfo& reference, cursiv::LinkingErrorKind why,
-      const cursiv::AstNodeDescription* targetDescription) const override;
+  [[nodiscard]] std::string buildErrorMessage(
+      const cursiv::ReferenceInfo& reference,
+      cursiv::LinkingErrorKind why) const override;
 };
 
 }  // namespace xsmp

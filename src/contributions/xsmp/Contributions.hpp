@@ -1,7 +1,5 @@
 #pragma once
 
-#include <lsp/json/json.h>
-
 #include <cursiv/services/SharedCoreServices.hpp>
 #include <cursiv/syntax-tree/AstNode.hpp>
 #include <cursiv/validation/ValidationCategory.hpp>
@@ -11,6 +9,8 @@
 #include <span>
 #include <string>
 #include <vector>
+
+#include "Json.hpp"
 
 // The profiles and tools a project can select in its `xsmp.project`. Each is a
 // `Contribution`: its names and the callbacks that generate, scaffold and
@@ -25,8 +25,6 @@ struct XsmpSharedCoreServices;
 // Whether an `apiVersion` of a manifest includes the API of this host.
 bool supportsExtensionApiVersion(std::string_view range);
 
-using Json = ::lsp::json::Value;
-
 // What a scaffolder gets when a new project is created. The answers of the
 // wizard are in `promptValues`, by `<contribution id>.<prompt id>`.
 struct ScaffoldContext {
@@ -37,7 +35,7 @@ struct ScaffoldContext {
   std::string contributionId;
   std::string selectedProfileId;
   std::vector<std::string> selectedToolIds;
-  Json promptValues{::lsp::json::Object{}};
+  Json promptValues{JsonObject{}};
 
   // The projects the new project must depend on, for its `xsmp.project`.
   std::vector<std::string> dependencies;

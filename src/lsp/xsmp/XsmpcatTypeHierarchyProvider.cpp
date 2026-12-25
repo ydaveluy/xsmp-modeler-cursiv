@@ -1,16 +1,16 @@
 #include <algorithm>
 #include <cursiv/hierarchy/HierarchyProviderSupport.hpp>
-#include <cursiv/references/NameProvider.hpp>
 #include <cursiv/references/References.hpp>
 #include <cursiv/services/SharedCoreServices.hpp>
 #include <cursiv/syntax-tree/AstNode.hpp>
 #include <cursiv/syntax-tree/CstUtils.hpp>
-#include <cursiv/text/LspPosition.hpp>
+#include <cursiv/text/Position.hpp>
 #include <cursiv/workspace/Documents.hpp>
 #include <optional>
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <xsmp/XsmpDefinitionProvider.hpp>
 #include <xsmp/XsmpDocumentSymbolProvider.hpp>
 #include <xsmp/XsmpNodeKindProvider.hpp>
 #include <xsmp/XsmpcatTypeHierarchyProvider.hpp>
@@ -54,70 +54,67 @@ std::vector<const Type*> directSupertypes(const Type& type) {
 
 // The view's item for a type, selecting its name. Nothing for a type with no
 // name in a parsed document.
-std::optional<::lsp::TypeHierarchyItem> makeItem(
-    const cursiv::CoreServices& core, const Type& type) {
-  const auto* document = type.getDocument();
-  if (!document || type.cstNodeId == cursiv::kNoNode) return std::nullopt;
-  const auto name = core.nameProvider->getNameNode(type, document);
-  if (!name) return std::nullopt;
-  const auto& record = document->parseResult.cst()[type.cstNodeId];
+std::optional<cursiv::lsp::TypeHierarchyItem> makeItem(
+    const Type& type, const cursiv::CancellationToken& token) {
+  const auto link = targetLink(type, token);
+  if (!link) return std::nullopt;
 
-  ::lsp::TypeHierarchyItem item;
+  cursiv::lsp::TypeHierarchyItem item;
   item.name = std::string(type.name);
   item.kind = XsmpNodeKindProvider{}.getSymbolKind(type);
   item.detail = getXsmpNodeDetails(type);
   if (docTag(type, "deprecated")) {
     item.tags.emplace();
-    item.tags->emplace_back(::lsp::SymbolTag::Deprecated);
+    item.tags->emplace_back(cursiv::lsp::SymbolTag::Deprecated);
   }
 
-  item.uri = ::lsp::DocumentUri::parse(document->uri);
-  item.range =
-      cursiv::toLsp(document->textDocument().rangeAt(record.begin, record.end));
-  item.selectionRange =
-      cursiv::toLsp(document->textDocument().rangeAt(name.begin(), name.end()));
+  item.uri = link->targetUri;
+  item.range = link->targetRange;
+  item.selectionRange = link->targetSelectionRange;
   return item;
 }
 
 }  // namespace
 
-std::vector<::lsp::TypeHierarchyItem>
+std::vector<cursiv::lsp::TypeHierarchyItem>
 XsmpcatTypeHierarchyProvider::prepareTypeHierarchy(
-    const cursiv::Document& document, ::lsp::Position position,
+    const cursiv::Document& document, cursiv::Position position,
     const cursiv::CancellationToken& token) const {
-  std::vector<::lsp::TypeHierarchyItem> result;
+  std::vector<cursiv::lsp::TypeHierarchyItem> result;
   for (const auto* node :
        cursiv::hierarchyNodesAt(*_core.references, document, position, token))
     if (const auto* type = cursiv::ast_cast<Type>(node))
-      if (auto item = makeItem(_core, *type))
+      if (auto item = makeItem(*type, token))
         result.push_back(std::move(*item));
   return result;
 }
 
-std::vector<::lsp::TypeHierarchyItem> XsmpcatTypeHierarchyProvider::supertypes(
-    const ::lsp::TypeHierarchyItem& item,
+std::vector<cursiv::lsp::TypeHierarchyItem>
+XsmpcatTypeHierarchyProvider::supertypes(
+    const cursiv::lsp::TypeHierarchyItem& item,
     const cursiv::CancellationToken& token) const {
   const auto* node =
       cursiv::hierarchyNodeOfItem(*_core.shared().documents, *_core.references,
                                   item.uri, item.selectionRange.start, token);
   const auto* type = cursiv::ast_cast<Type>(node);
-  std::vector<::lsp::TypeHierarchyItem> result;
+  std::vector<cursiv::lsp::TypeHierarchyItem> result;
   if (!type) return result;
   for (const auto* super : directSupertypes(*type)) {
     cursiv::throwIfCancelled(token);
-    if (auto row = makeItem(_core, *super)) result.push_back(std::move(*row));
+    if (auto row = makeItem(*super, token)) result.push_back(std::move(*row));
   }
   return result;
 }
 
-std::vector<::lsp::TypeHierarchyItem> XsmpcatTypeHierarchyProvider::subtypes(
-    const ::lsp::TypeHierarchyItem& item,
+std::vector<cursiv::lsp::TypeHierarchyItem>
+XsmpcatTypeHierarchyProvider::subtypes(
+    const cursiv::lsp::TypeHierarchyItem& item,
     const cursiv::CancellationToken& token) const {
   const auto* node =
       cursiv::hierarchyNodeOfItem(*_core.shared().documents, *_core.references,
                                   item.uri, item.selectionRange.start, token);
   const auto* type = cursiv::ast_cast<Type>(node);
-  std::vector<::lsp::TypeHierarchyItem> result;
+  std::vector<cursiv::lsp::TypeHierarchyItem> result;
   if (!cursiv::ast_cast<LanguageType>(type)) return result;
   std::unordered_set<const Type*> seen;
   for (const auto& reference :
@@ -131,7 +128,7 @@ std::vector<::lsp::TypeHierarchyItem> XsmpcatTypeHierarchyProvider::subtypes(
     if (!candidate || !seen.insert(candidate).second) continue;
     const auto bases = directSupertypes(*candidate);
     if (std::ranges::find(bases, type) != bases.end())
-      if (auto row = makeItem(_core, *candidate))
+      if (auto row = makeItem(*candidate, token))
         result.push_back(std::move(*row));
   }
   return result;

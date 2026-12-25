@@ -22,8 +22,9 @@ class XsmpTextDocumentContentProvider final
     return supported;
   }
 
-  std::optional<::lsp::TextDocumentContentResult> provideTextDocumentContent(
-      const ::lsp::TextDocumentContentParams&) const override;
+  std::optional<cursiv::lsp::TextDocumentContentResult>
+  provideTextDocumentContent(const cursiv::lsp::TextDocumentContentParams&,
+                             const cursiv::CancellationToken&) const override;
 
  private:
   const cursiv::SharedCoreServices& shared;

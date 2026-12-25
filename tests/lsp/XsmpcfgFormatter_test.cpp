@@ -4,7 +4,7 @@
 
 TEST(XsmpcfgFormatter, ConfigurationFormatterFixture) {
   auto world = xsmp::deploymentWorkspace();
-  (void)cursiv::test::expectFormatting(
+  cursiv::test::expectFormatting(
       world.language("xsmpcfg"),
       {.before = xsmp::readFixture("lsp/not-formatted.xsmpcfg"),
        .after = xsmp::readFixture("lsp/formatted.xsmpcfg")});

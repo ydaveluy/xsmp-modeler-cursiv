@@ -74,9 +74,9 @@ void createProject(const Registry& registry, ScaffoldContext context) {
             + identifier + "\n\n");
 
     const auto result = registry.scaffoldProject(context);
-    if (!result.object().get("failures").array().empty()) {
+    if (!result.object().at("failures").array().empty()) {
       std::string message = "Project scaffold failed: ";
-      for (const auto& failure : result.object().get("failures").array())
+      for (const auto& failure : result.object().at("failures").array())
         message += stringAt(failure.object(), "contributionId") + ": "
                    + stringAt(failure.object(), "message") + "; ";
       throw std::runtime_error(message);
@@ -97,7 +97,7 @@ void createProject(const Registry& registry, ScaffoldContext context) {
       const auto& entry = registry.get(id);
       descriptor += "\n// use " + entry.label + "\ntool '" + entry.id + "'\n\n";
     }
-    for (const auto& dependency : result.object().get("dependencies").array())
+    for (const auto& dependency : result.object().at("dependencies").array())
       descriptor += "\ndependency '" + dependency.string() + "'\n\n";
     descriptor +=
         "\n// If your project needs types from outside sources,\n// you can "

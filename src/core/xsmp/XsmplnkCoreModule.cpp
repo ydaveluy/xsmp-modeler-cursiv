@@ -24,8 +24,9 @@ void installXsmplnkCoreModule(XsmplnkCoreServices& services) {
 
 std::unique_ptr<XsmplnkCoreServices> createXsmplnkServices(
     XsmpSharedCoreServices& sharedServices, std::string languageId) {
-  auto services = cursiv::makeDefaultCoreServices<XsmplnkCoreServices>(
-      sharedServices, std::move(languageId));
+  auto services = std::make_unique<XsmplnkCoreServices>(sharedServices);
+  services->languageMetaData.languageId = std::move(languageId);
+  cursiv::installDefaultCoreServices(*services);
   installXsmplnkCoreModule(*services);
   return services;
 }

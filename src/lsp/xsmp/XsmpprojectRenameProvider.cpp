@@ -1,35 +1,27 @@
-#include <cursiv/references/References.hpp>
-#include <cursiv/text/LspPosition.hpp>
+#include <cursiv/text/Position.hpp>
+#include <cursiv/text/Range.hpp>
 #include <xsmp/XsmpprojectRenameProvider.hpp>
-#include <xsmp/workspace/SourceUri.hpp>
 
 namespace xsmp {
 
-std::optional<::lsp::Range> XsmpprojectRenameProvider::prepareRename(
-    const cursiv::Document& document, ::lsp::Position position,
+std::optional<cursiv::Range> XsmpprojectRenameProvider::prepareRename(
+    const cursiv::Document& document, cursiv::Position position,
     const cursiv::CancellationToken& token) const {
-  if (isReadOnlyDocumentUri(document.uri)) return std::nullopt;
-  const auto found = services.references->findDeclarations(
-      document, document.textDocument().offsetAt(cursiv::fromLsp(position)),
-      token);
-  for (const auto* target : found.targets)
-    if (const auto* home = target->getDocument();
-        home && isReadOnlyDocumentUri(home->uri))
-      return std::nullopt;
-
   auto range =
       cursiv::DefaultRenameProvider::prepareRename(document, position, token);
-  if (range && found.span.end > found.span.begin + 1) {
-    const auto text = document.textDocument().getText();
-    if (text[found.span.begin] == '\'' || text[found.span.begin] == '"')
-      range = cursiv::toLsp(document.textDocument().rangeAt(
-          found.span.begin + 1, found.span.end - 1));
-  }
+  if (!range) return range;
+  // The quotes of a string stay outside the edited part.
+  const auto& text = document.textDocument();
+  const auto begin = text.offsetAt(range->start, token);
+  const auto end = text.offsetAt(range->end, token);
+  if (const char first = text.getText()[begin];
+      end > begin + 1 && (first == '\'' || first == '"'))
+    range = text.rangeAt(begin + 1, end - 1, token);
   return range;
 }
 
-std::optional<::lsp::WorkspaceEdit> XsmpprojectRenameProvider::rename(
-    const cursiv::Document& document, ::lsp::Position position,
+std::optional<cursiv::lsp::WorkspaceEdit> XsmpprojectRenameProvider::rename(
+    const cursiv::Document& document, cursiv::Position position,
     std::string_view newName, const cursiv::CancellationToken& token) const {
   const char quote = newName.find('\'') == newName.npos ? '\'' : '"';
   if (newName.empty() || newName.find(quote) != newName.npos

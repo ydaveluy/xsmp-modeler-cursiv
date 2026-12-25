@@ -41,12 +41,9 @@ inline constexpr std::array<std::string_view, 2> kSmpStandards{"ECSS_SMP_2020",
 /// construct it right after the cursiv defaults are installed:
 /// `xsmp::createXsmpSharedServices()` does it for the core-only container; the
 /// LSP server and tests do it the same way.
-class ProjectManager final : public cursiv::DefaultSharedCoreService,
-                             private cursiv::BuildPhaseListener,
-                             private cursiv::DocumentUpdateListener {
+class ProjectManager final : public cursiv::DefaultSharedCoreService {
  public:
   explicit ProjectManager(cursiv::SharedCoreServices& shared);
-  ~ProjectManager() override;
 
   // Metadata changes need no virtual-file read: the caller rebuilds held
   // documents.
@@ -111,11 +108,9 @@ class ProjectManager final : public cursiv::DefaultSharedCoreService,
   // of document may be gone: every modeling document but the built-ins relinks
   // in the same update. An edit reaches the others through the index manager.
   void onUpdate(std::span<const std::string_view> changed,
-                std::span<const std::string_view> deleted) override;
+                std::span<const std::string_view> deleted);
 
-  void onBuildPhase(cursiv::DocumentState reached,
-                    std::span<cursiv::Document* const> documents,
-                    const cursiv::CancellationToken& token) override;
+  void onContentIndexed();
 
   // The caches below read the projects and which documents exist, so an edit of
   // anything else leaves them right. They are emptied when an update changes
@@ -133,7 +128,7 @@ class ProjectManager final : public cursiv::DefaultSharedCoreService,
   std::size_t _documentCount = 0;
   bool _clearWhenParsed = false;
 
-  cursiv::DocumentBuilder* _builder = nullptr;
+  std::array<cursiv::Subscription, 2> _subscriptions;
 };
 
 }  // namespace xsmp

@@ -15,6 +15,7 @@
 #include <cursiv/ExpectedHover.hpp>
 #include <cursiv/ExpectedSymbols.hpp>
 #include <cursiv/ParseHelper.hpp>
+#include <cursiv/RangeUtils.hpp>
 #include <cursiv/ReplacedIndices.hpp>
 #include <cursiv/TextPredicate.hpp>
 #include <cursiv/ValidationHelper.hpp>
@@ -23,9 +24,11 @@
 #include <cursiv/hover/HoverProvider.hpp>
 #include <cursiv/ranges/FoldingRangeProvider.hpp>
 #include <cursiv/runtime/LanguageServer.hpp>
+#include <cursiv/runtime/MessageHandlers.hpp>
 #include <cursiv/services/ServiceRegistry.hpp>
 #include <cursiv/symbols/DocumentSymbolProvider.hpp>
-#include <cursiv/text/LspPosition.hpp>
+#include <cursiv/text/Position.hpp>
+#include <cursiv/utils/JsonValue.hpp>
 #include <cursiv/workspace/DocumentBuilder.hpp>
 #include <cursiv/workspace/DocumentFactory.hpp>
 #include <cursiv/workspace/Documents.hpp>
@@ -107,39 +110,19 @@ inline std::shared_ptr<cursiv::Document> parse(TestWorkspace& world,
 }
 
 // What a method the protocol does not define answers.
-inline ::lsp::LSPAny customRequest(const cursiv::LanguageServer& server,
-                                   std::string_view method,
-                                   const ::lsp::LSPAny& param) {
-  for (const auto& [name, handler] : server.customHandlers().requests)
-    if (name == method) return handler(param, cursiv::kNoCancel);
-  throw std::invalid_argument("No request " + std::string(method));
+inline cursiv::JsonValue customRequest(const cursiv::LanguageServer& server,
+                                       std::string_view method,
+                                       cursiv::JsonValue param) {
+  const auto& requests = server.messageHandlers().requests;
+  const auto handler = requests.find(method);
+  if (handler == requests.end())
+    throw std::invalid_argument("No request " + std::string(method));
+  cursiv::detail::JsonWriter result;
+  handler->second(std::move(param), cursiv::kNoCancel, result);
+  return cursiv::JsonValue::parse(result.text());
 }
 
-inline std::string applyTextEdits(const cursiv::Document& document,
-                                  const std::vector<::lsp::TextEdit>& edits) {
-  std::string text(document.textDocument().getText());
-
-  struct Edit {
-    cursiv::TextOffset begin;
-    cursiv::TextOffset end;
-    std::string text;
-  };
-
-  std::vector<Edit> sorted;
-  for (const auto& edit : edits)
-    sorted.push_back({.begin = document.textDocument().offsetAt(
-                          cursiv::fromLsp(edit.range.start)),
-                      .end = document.textDocument().offsetAt(
-                          cursiv::fromLsp(edit.range.end)),
-                      .text = edit.newText});
-  std::ranges::sort(
-      sorted, [](const auto& a, const auto& b) { return a.begin > b.begin; });
-  for (const auto& edit : sorted)
-    text.replace(edit.begin, edit.end - edit.begin, edit.text);
-  return text;
-}
-
-inline std::string completionText(const ::lsp::CompletionItem& item) {
+inline std::string completionText(const cursiv::lsp::CompletionItem& item) {
   // LSP applies textEdit in preference to insertText when both are present.
   if (item.textEdit)
     return std::visit([](const auto& edit) { return edit.newText; },
@@ -147,15 +130,16 @@ inline std::string completionText(const ::lsp::CompletionItem& item) {
   return item.insertText.value_or(item.label);
 }
 
-inline std::string hoverText(const ::lsp::Hover& hover) {
-  if (const auto* markup = std::get_if<::lsp::MarkupContent>(&hover.contents))
+inline std::string hoverText(const cursiv::lsp::Hover& hover) {
+  if (const auto* markup =
+          std::get_if<cursiv::lsp::MarkupContent>(&hover.contents))
     return markup->value;
   return {};
 }
 
 struct MarkedDocument {
   std::shared_ptr<cursiv::Document> document;
-  ::lsp::Position position;
+  cursiv::Position position;
 };
 
 // The options of a test document that has this URI.
@@ -174,7 +158,7 @@ inline MarkedDocument marked(TestWorkspace& world, std::string_view id,
                       ? static_cast<cursiv::TextOffset>(markers.output.size())
                       : markers.indices.front();
   auto document = parse(world, id, std::move(markers.output), std::move(uri));
-  const auto position = cursiv::toLsp(document->textDocument().positionAt(at));
+  const auto position = document->textDocument().positionAt(at);
   return {.document = std::move(document), .position = position};
 }
 
@@ -218,12 +202,6 @@ const T* findNamed(std::span<NamedElement* const> elements,
     }
   }
   return nullptr;
-}
-
-inline bool hasLabel(const ::lsp::CompletionList& completion,
-                     std::string_view label) {
-  return std::ranges::any_of(
-      completion.items, [&](const auto& item) { return item.label == label; });
 }
 
 }  // namespace xsmp

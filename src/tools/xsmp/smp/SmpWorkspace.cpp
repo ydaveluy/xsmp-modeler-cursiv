@@ -310,8 +310,8 @@ class SmpFileSystemProvider final : public cursiv::FileSystemProvider {
 
 // Scans like the default manager, and also keeps the mirrors in step with the
 // `xsmp.project` files and the XML sources. A scan can run again with other
-// folders. The folders and the promise of the base class are private, so this
-// class has its own.
+// folders. The folders of the base class are private, so this class has its
+// own.
 class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
  public:
   SmpWorkspaceManager(cursiv::SharedCoreServices& shared,
@@ -326,6 +326,8 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
     scan(folders, token, {});
   }
 
+  // `token` cuts the build, never the scan: no later update would look for the
+  // files again.
   void scan(std::span<const cursiv::WorkspaceFolder> folders,
             const cursiv::CancellationToken& token,
             const std::function<bool(std::string_view)>& selected) {
@@ -346,17 +348,18 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
         closed.push_back(document->uri);
 
     _folders.assign(folders.begin(), folders.end());
-    // A failure anywhere must still release whoever waits until it is ready.
+    // The workspace is ready after a failure too.
     try {
       std::vector<std::string> newlyRead;
       for (const auto& folder : folders) {
         if (selected && !selected(folder.uri + "/xsmp.project")) continue;
-        for (const auto& uri : searchFolder(getRootFolder(folder), token))
+        for (const auto& uri :
+             searchFolder(getRootFolder(folder), cursiv::kNoCancel))
           if (!shared.documents->hasDocument(uri)
               && (!selected || selected(uri))) {
             try {
               shared.documents->addDocument(
-                  shared.documentFactory->fromUri(uri, token));
+                  shared.documentFactory->fromUri(uri, cursiv::kNoCancel));
               newlyRead.push_back(uri);
             } catch (const cursiv::FileSystemError&) {
               if (selected) throw;
@@ -365,7 +368,7 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
       }
 
       // After the read, as `prepare` finds the projects among the documents.
-      auto result = prepare({}, token, selected);
+      auto result = prepare({}, selected);
       result.deleted.insert(result.deleted.end(), closed.begin(), closed.end());
       // As in the default manager, the workspace is ready before the build.
       markReady();
@@ -486,7 +489,7 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
             std::string(uri), shared.documentFactory->fromString(
                                   std::move(text), uri, cursiv::kNoCancel));
       }
-    return prepare(overrides, cursiv::kNoCancel);
+    return prepare(overrides);
   }
 
  private:
@@ -494,7 +497,7 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
   // files, then a render of each. Returns the difference with the last time,
   // and also records it for `takeChanges`.
   MirrorRefreshResult prepare(
-      const ProjectOverrides& overrides, const cursiv::CancellationToken& token,
+      const ProjectOverrides& overrides,
       const std::function<bool(std::string_view)>& selected = {}) {
     // `roots` hold the XML sources. `searchRoots` add the workspace folders,
     // where a link can find another document.
@@ -557,7 +560,6 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
     std::vector<MirrorDocument> mirrors;
 
     for (const auto& source : sources) {
-      cursiv::throwIfCancelled(token);
       std::error_code error;
       if (std::filesystem::exists(nativeSidecar(source), error)) {
         nextWarnings.emplace(cursiv::pathToFileUri(source.string()),
@@ -578,7 +580,6 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
     }
 
     // Nothing is published until every source is rendered.
-    cursiv::throwIfCancelled(token);
     nextOptions.references = nullptr;
     _references = std::move(nextReferences);
     _errors->replace(std::move(rootUris), std::move(nextErrors),
@@ -598,7 +599,7 @@ class SmpWorkspaceManager final : public cursiv::DefaultWorkspaceManager {
         // that follows.
         if (!previous)
           shared.documents->addDocument(shared.documentFactory->fromString(
-              std::move(mirror.content), mirror.mirrorUri, token));
+              std::move(mirror.content), mirror.mirrorUri, cursiv::kNoCancel));
       }
     }
 
@@ -631,29 +632,31 @@ class SmpDocumentBuilder final : public cursiv::DocumentBuilder {
                      std::unique_ptr<cursiv::DocumentBuilder> underlying)
       : _shared(shared), _underlying(std::move(underlying)) {}
 
-  void addBuildPhaseListener(cursiv::BuildPhaseListener& x) override {
-    _underlying->addBuildPhaseListener(x);
+  cursiv::Subscription onUpdate(
+      cursiv::DocumentUpdateListener listener) override {
+    return _underlying->onUpdate(std::move(listener));
   }
 
-  void removeBuildPhaseListener(cursiv::BuildPhaseListener& x) override {
-    _underlying->removeBuildPhaseListener(x);
+  cursiv::Subscription onReset(
+      cursiv::DocumentResetListener listener) override {
+    return _underlying->onReset(std::move(listener));
   }
 
-  void addDocumentPhaseListener(cursiv::DocumentPhaseListener& x) override {
-    _underlying->addDocumentPhaseListener(x);
+  cursiv::Subscription onBuildPhase(
+      cursiv::DocumentState state,
+      cursiv::BuildPhaseListener listener) override {
+    return _underlying->onBuildPhase(state, std::move(listener));
   }
 
-  void removeDocumentPhaseListener(cursiv::DocumentPhaseListener& x) override {
-    _underlying->removeDocumentPhaseListener(x);
+  cursiv::Subscription onDocumentPhase(
+      cursiv::DocumentState state,
+      cursiv::DocumentPhaseListener listener) override {
+    return _underlying->onDocumentPhase(state, std::move(listener));
   }
 
-  void addDocumentUpdateListener(cursiv::DocumentUpdateListener& x) override {
-    _underlying->addDocumentUpdateListener(x);
-  }
-
-  void removeDocumentUpdateListener(
-      cursiv::DocumentUpdateListener& x) override {
-    _underlying->removeDocumentUpdateListener(x);
+  cursiv::Subscription onDocumentBuildFailed(
+      cursiv::DocumentBuildFailedListener listener) override {
+    return _underlying->onDocumentBuildFailed(std::move(listener));
   }
 
   void build(std::span<cursiv::Document* const> documents,
@@ -707,22 +710,6 @@ class SmpDocumentBuilder final : public cursiv::DocumentBuilder {
   void resetToState(cursiv::Document& document,
                     cursiv::DocumentState state) override {
     _underlying->resetToState(document, state);
-  }
-
-  cursiv::WaitOutcome waitUntil(
-      cursiv::DocumentState state,
-      const cursiv::CancellationToken& token) const override {
-    return _underlying->waitUntil(state, token);
-  }
-
-  cursiv::WaitOutcome waitUntil(
-      cursiv::DocumentState state, cursiv::DocumentId id,
-      const cursiv::CancellationToken& token) const override {
-    return _underlying->waitUntil(state, id, token);
-  }
-
-  cursiv::DocumentState currentState() const noexcept override {
-    return _underlying->currentState();
   }
 
  private:

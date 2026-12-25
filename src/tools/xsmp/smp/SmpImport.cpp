@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cctype>
-#include <cursiv/services/CoreServicesFor.hpp>
-#include <cursiv/services/ServiceRegistry.hpp>
+#include <cursiv/services/CoreLanguage.hpp>
 #include <cursiv/utils/UriUtils.hpp>
 #include <cursiv/workspace/DocumentFactory.hpp>
 #include <cursiv/workspace/Documents.hpp>
@@ -328,9 +327,9 @@ const Targets& builtinTargets(const cursiv::Documents* documents) {
       }
       if (!shared) {
         shared = createXsmpSharedServices();
-        auto language = cursiv::makeDefaultCoreServices(*shared, "xsmpcat");
-        generated::Xsmpcat::installGeneratedModule(*language);
-        shared->serviceRegistry->registerServices(std::move(language));
+        cursiv::registerLanguage<cursiv::CoreServices, XsmpSharedCoreServices,
+                                 generated::Xsmpcat::installGeneratedModule>(
+            *shared);
       }
       read(*shared->documentFactory->fromString(std::string(source.text),
                                                 source.uri, cursiv::kNoCancel));

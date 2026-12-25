@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
-#include <lsp/types.h>
 
 #include <algorithm>
+#include <cursiv/protocol/Types.hpp>
+#include <cursiv/text/TextEdit.hpp>
+#include <cursiv/utils/JsonValue.hpp>
 #include <regex>
 #include <string>
 #include <utility>
@@ -14,8 +16,8 @@
 
 namespace {
 
-const ::lsp::CompletionItem* findItem(const ::lsp::CompletionList& list,
-                                      std::string_view label) {
+const cursiv::lsp::CompletionItem* findItem(
+    const cursiv::lsp::CompletionList& list, std::string_view label) {
   const auto item = std::ranges::find_if(
       list.items, [&](const auto& value) { return value.label == label; });
   return item == list.items.end() ? nullptr : &*item;
@@ -27,22 +29,21 @@ std::string accepted(xsmp::TestWorkspace& world, const std::string& text,
                      std::string_view label) {
   const std::string uri = "file:///accepted.xsmpcat";
   std::string out;
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = text,
           .assertion =
-              [&](const ::lsp::CompletionList& list) {
+              [&](const cursiv::lsp::CompletionList& list) {
                 const auto* item = findItem(list, label);
                 if (!item || !item->textEdit) return;
                 auto edits = item->additionalTextEdits.value_or(
-                    std::vector<::lsp::TextEdit>{});
-                edits.push_back(std::get<::lsp::TextEdit>(*item->textEdit));
-                out = xsmp::applyTextEdits(
+                    std::vector<cursiv::TextEdit>{});
+                edits.push_back(std::get<cursiv::TextEdit>(*item->textEdit));
+                out = cursiv::test::applyEdits(
                     *world.shared().documents->getDocument(uri), edits);
               },
-          .parseOptions = xsmp::documentAt(uri),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt(uri)});
   if (out.empty()) return {};
   out = std::regex_replace(
       out,
@@ -57,12 +58,12 @@ std::string accepted(xsmp::TestWorkspace& world, const std::string& text,
 
 TEST(XsmpcatCompletionProvider, MultiplicitySnippetsProduceValidDeclarations) {
   auto ws = xsmp::xsmpcatWorkspace();
-  ::lsp::CompletionList result;
-  (void)cursiv::test::expectCompletion(
+  cursiv::lsp::CompletionList result;
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue C\nnamespace n {\n model M {\n  <|>\n }\n}\n",
-          .assertion = [&](const ::lsp::CompletionList& list) {
+          .assertion = [&](const cursiv::lsp::CompletionList& list) {
             result = list;
           }});
   for (const std::string_view label : {"Container", "Reference"}) {
@@ -85,12 +86,12 @@ TEST(XsmpcatCompletionProvider, MultiplicitySnippetsProduceValidDeclarations) {
 // Keyword completion at the entry-rule level (typing the "catalogue" keyword).
 TEST(XsmpcatCompletionProvider, TopLevelKeywordCompletes) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "cat<|>",
-          .assertion = [](const ::lsp::CompletionList& completion) {
-            EXPECT_TRUE(xsmp::hasLabel(completion, "Catalogue"));
+          .assertion = [](const cursiv::lsp::CompletionList& completion) {
+            EXPECT_TRUE(cursiv::test::offers(completion, "Catalogue"));
           }});
 }
 
@@ -99,7 +100,7 @@ TEST(XsmpcatCompletionProvider, TopLevelKeywordCompletes) {
 // with optional attributes.
 TEST(XsmpcatCompletionProvider, NamespaceBodyOffersTypeKeywords) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue c\n"
@@ -107,9 +108,9 @@ TEST(XsmpcatCompletionProvider, NamespaceBodyOffersTypeKeywords) {
                   "{\n"
                   "  <|>\n"
                   "}\n",
-          .assertion = [](const ::lsp::CompletionList& completion) {
-            EXPECT_TRUE(xsmp::hasLabel(completion, "Structure"));
-            EXPECT_TRUE(xsmp::hasLabel(completion, "Enumeration"));
+          .assertion = [](const cursiv::lsp::CompletionList& completion) {
+            EXPECT_TRUE(cursiv::test::offers(completion, "Structure"));
+            EXPECT_TRUE(cursiv::test::offers(completion, "Enumeration"));
           }});
 }
 
@@ -119,7 +120,7 @@ TEST(XsmpcatCompletionProvider, NamespaceBodyOffersTypeKeywords) {
 // mandatory in the grammar.
 TEST(XsmpcatCompletionProvider, AttributeTypeCompletesRightAfterAt) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue c\n"
@@ -131,8 +132,8 @@ TEST(XsmpcatCompletionProvider, AttributeTypeCompletesRightAfterAt) {
                   "  @<|>\n"
                   "  primitive P\n"
                   "}\n",
-          .assertion = [](const ::lsp::CompletionList& completion) {
-            EXPECT_TRUE(xsmp::hasLabel(completion, "Abstract"));
+          .assertion = [](const cursiv::lsp::CompletionList& completion) {
+            EXPECT_TRUE(cursiv::test::offers(completion, "Abstract"));
           }});
 }
 
@@ -140,7 +141,7 @@ TEST(XsmpcatCompletionProvider, AttributeTypeCompletesRightAfterAt) {
 // from the enclosing scope.
 TEST(XsmpcatCompletionProvider, FieldTypeCompletesFromScope) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue c\n"
@@ -149,8 +150,8 @@ TEST(XsmpcatCompletionProvider, FieldTypeCompletesFromScope) {
                   "  primitive Bool\n"
                   "  struct S { field Bo<|> }\n"
                   "}\n",
-          .assertion = [](const ::lsp::CompletionList& completion) {
-            EXPECT_TRUE(xsmp::hasLabel(completion, "Bool"));
+          .assertion = [](const cursiv::lsp::CompletionList& completion) {
+            EXPECT_TRUE(cursiv::test::offers(completion, "Bool"));
           }});
 }
 
@@ -159,27 +160,29 @@ TEST(XsmpcatCompletionProvider, OnlyStaticFieldsTakeTheirOwnerType) {
        {std::pair{"field ", false}, std::pair{"@Static field ", true}}) {
     auto ws = xsmp::xsmpcatWorkspace();
     xsmp::loadXsmpcatBuiltins(ws.shared());
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         ws.language("xsmpcat"),
         cursiv::test::ExpectedCompletionCallback{
             .text = std::string{"catalogue c\nnamespace n\n{\n"
                                 "  public class Base { field Self s }\n"
                                 "  public class Self extends Base { "}
                     + field + "<|> }\n}\n",
-            .assertion = [&](const ::lsp::CompletionList& completion) {
-              EXPECT_EQ(xsmp::hasLabel(completion, "Self"), offered) << field;
-              EXPECT_EQ(xsmp::hasLabel(completion, "Base"), offered) << field;
+            .assertion = [&](const cursiv::lsp::CompletionList& completion) {
+              EXPECT_EQ(cursiv::test::offers(completion, "Self"), offered)
+                  << field;
+              EXPECT_EQ(cursiv::test::offers(completion, "Base"), offered)
+                  << field;
             }});
   }
 }
 
 TEST(XsmpcatCompletionProvider, TypeSnippetsContainFreshUuids) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue Demo\nnamespace n\n{\n  <|>\n}\n",
-          .assertion = [](const ::lsp::CompletionList& list) {
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
             const auto model = std::ranges::find_if(
                 list.items,
                 [](const auto& item) { return item.label == "Model"; });
@@ -189,41 +192,41 @@ TEST(XsmpcatCompletionProvider, TypeSnippetsContainFreshUuids) {
             EXPECT_TRUE(text.starts_with("/** @uuid "));
             EXPECT_TRUE(xsmp::isUUID(std::string_view(text).substr(10, 36)));
             EXPECT_NE(text.find("model ${1:Name}"), std::string::npos);
-            EXPECT_FALSE(xsmp::hasLabel(list, "model"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "Field"));
+            EXPECT_FALSE(cursiv::test::offers(list, "model"));
+            EXPECT_FALSE(cursiv::test::offers(list, "Field"));
           }});
 }
 
 TEST(XsmpcatCompletionProvider, CatalogueScopeOffersNamespaceOnly) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue Demo\nnamespace n { model M {} }\n<|>",
-          .assertion = [](const ::lsp::CompletionList& list) {
-            EXPECT_TRUE(xsmp::hasLabel(list, "Namespace"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "Model"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "Field"));
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
+            EXPECT_TRUE(cursiv::test::offers(list, "Namespace"));
+            EXPECT_FALSE(cursiv::test::offers(list, "Model"));
+            EXPECT_FALSE(cursiv::test::offers(list, "Field"));
           }});
 }
 
 TEST(XsmpcatCompletionProvider, ModelScopeOffersMembers) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue Demo\nnamespace n { model M\n{\n <|>\n} }\n",
-          .assertion = [](const ::lsp::CompletionList& list) {
-            EXPECT_TRUE(xsmp::hasLabel(list, "Field"));
-            EXPECT_TRUE(xsmp::hasLabel(list, "Reference"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "Model"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "field"));
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
+            EXPECT_TRUE(cursiv::test::offers(list, "Field"));
+            EXPECT_TRUE(cursiv::test::offers(list, "Reference"));
+            EXPECT_FALSE(cursiv::test::offers(list, "Model"));
+            EXPECT_FALSE(cursiv::test::offers(list, "field"));
           }});
 }
 
 TEST(XsmpcatCompletionProvider, TypedBooleansPrecedeMatchingConstants) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text =
@@ -231,41 +234,41 @@ TEST(XsmpcatCompletionProvider, TypedBooleansPrecedeMatchingConstants) {
               "primitive Int32 }\nnamespace n { model M\n{\n public constant "
               "Smp.Bool Enabled = true\n public constant Smp.Int32 Count = "
               "0\n field Smp.Bool enabled =<|>\n} }\n",
-          .assertion = [](const ::lsp::CompletionList& list) {
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
             ASSERT_GE(list.items.size(), 2);
             EXPECT_EQ(list.items[0].label, "false");
             EXPECT_EQ(list.items[1].label, "true");
-            EXPECT_TRUE(xsmp::hasLabel(list, "Enabled"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "Count"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "nullptr"));
+            EXPECT_TRUE(cursiv::test::offers(list, "Enabled"));
+            EXPECT_FALSE(cursiv::test::offers(list, "Count"));
+            EXPECT_FALSE(cursiv::test::offers(list, "nullptr"));
             EXPECT_TRUE(list.items[0].preselect.value_or(false));
             ASSERT_TRUE(list.items[0].textEdit);
             EXPECT_EQ(
-                std::get<::lsp::TextEdit>(*list.items[0].textEdit).newText,
+                std::get<cursiv::TextEdit>(*list.items[0].textEdit).newText,
                 " false");
           }});
 }
 
 TEST(XsmpcatCompletionProvider, TypedEnumAndArrayDefaults) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue Demo\nnamespace n { enum Mode { Off = 0, On = 1 } "
                   "model M\n{\n field Mode mode =<|>\n} }\n",
-          .assertion = [](const ::lsp::CompletionList& list) {
-            EXPECT_TRUE(xsmp::hasLabel(list, "n.Mode.Off"));
-            EXPECT_TRUE(xsmp::hasLabel(list, "n.Mode.On"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "nullptr"));
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
+            EXPECT_TRUE(cursiv::test::offers(list, "n.Mode.Off"));
+            EXPECT_TRUE(cursiv::test::offers(list, "n.Mode.On"));
+            EXPECT_FALSE(cursiv::test::offers(list, "nullptr"));
           }});
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text =
               "catalogue Other\nnamespace Smp { primitive Bool }\nnamespace n "
               "{ array Bools = Smp.Bool[2] model M\n{\n field Bools values "
               "=<|>\n} }\n",
-          .assertion = [](const ::lsp::CompletionList& list) {
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
             ASSERT_FALSE(list.items.empty());
             EXPECT_EQ(list.items[0].label, "{false, false}");
           }});
@@ -273,51 +276,51 @@ TEST(XsmpcatCompletionProvider, TypedEnumAndArrayDefaults) {
 
 TEST(XsmpcatCompletionProvider, FieldCandidatesDependOnOwner) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text =
               "catalogue Demo\nnamespace n { public interface IBus {} public "
               "model Child {} public enum State { Ready = 0 } model M\n{\n "
               "field <|> value\n} }\n",
-          .assertion = [](const ::lsp::CompletionList& list) {
-            EXPECT_TRUE(xsmp::hasLabel(list, "State"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "IBus"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "Child"));
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
+            EXPECT_TRUE(cursiv::test::offers(list, "State"));
+            EXPECT_FALSE(cursiv::test::offers(list, "IBus"));
+            EXPECT_FALSE(cursiv::test::offers(list, "Child"));
           }});
 }
 
 TEST(XsmpcatCompletionProvider, ValueOnTheLineAfterTheEquals) {
   auto world = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text =
               "catalogue c\nnamespace Smp { public primitive Bool } namespace "
               "n { public struct K { constant Smp.Bool flag =\n   <|> } }",
-          .assertion = [](const ::lsp::CompletionList& list) {
-            EXPECT_TRUE(xsmp::hasLabel(list, "true"));
-            EXPECT_TRUE(xsmp::hasLabel(list, "false"));
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
+            EXPECT_TRUE(cursiv::test::offers(list, "true"));
+            EXPECT_TRUE(cursiv::test::offers(list, "false"));
           }});
 }
 
 TEST(XsmpcatCompletionProvider, TypeReplacesTheWholeNameAtTheCaret) {
   auto world = xsmp::xsmpcatWorkspace();
   for (const std::string name : {"Bool", "Smp.Bool"})
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpcat"),
         cursiv::test::ExpectedCompletionCallback{
             .text = "catalogue c\nnamespace n { public struct Other {} model M "
                     "{\nfield <|>"
                     + name + " x } }",
-            .assertion = [&](const ::lsp::CompletionList& list) {
+            .assertion = [&](const cursiv::lsp::CompletionList& list) {
               const auto item =
                   std::ranges::find_if(list.items, [](const auto& candidate) {
                     return candidate.label == "Other";
                   });
               ASSERT_NE(item, list.items.end());
               ASSERT_TRUE(item->textEdit);
-              const auto& edit = std::get<::lsp::TextEdit>(*item->textEdit);
+              const auto& edit = std::get<cursiv::TextEdit>(*item->textEdit);
               EXPECT_EQ(edit.range.start.character, 6u);
               EXPECT_EQ(edit.range.end.character, 6u + name.size());
             }});
@@ -327,7 +330,7 @@ TEST(XsmpcatCompletionProvider,
      DesignatedInitializerOffersTheFieldsOfItsStructure) {
   auto world = xsmp::xsmpcatWorkspace();
   for (const std::string before : {"", ".x = 1, "})
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpcat"),
         cursiv::test::ExpectedCompletionCallback{
             .text =
@@ -335,17 +338,17 @@ TEST(XsmpcatCompletionProvider,
                 "field Smp.Int32 x public field Smp.Int32 y } model M { field "
                 "Point p = {"
                 + before + ".<|>} } }",
-            .assertion = [](const ::lsp::CompletionList& list) {
-              EXPECT_TRUE(xsmp::hasLabel(list, "y"));
-              EXPECT_FALSE(xsmp::hasLabel(list, "p"));
-              EXPECT_FALSE(xsmp::hasLabel(list, "Point"));
+            .assertion = [](const cursiv::lsp::CompletionList& list) {
+              EXPECT_TRUE(cursiv::test::offers(list, "y"));
+              EXPECT_FALSE(cursiv::test::offers(list, "p"));
+              EXPECT_FALSE(cursiv::test::offers(list, "Point"));
             }});
 }
 
 TEST(XsmpcatCompletionProvider,
      AttributeCandidatesRespectUsageAndMultiplicity) {
   auto world = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text =
@@ -354,15 +357,15 @@ TEST(XsmpcatCompletionProvider,
               "attribute Bool FieldOnly public attribute Bool Unusable @<|> "
               "model M {} }",
           .assertion = [](const auto& list) {
-            EXPECT_TRUE(xsmp::hasLabel(list, "ModelOnly"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "FieldOnly"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "Unusable"));
+            EXPECT_TRUE(cursiv::test::offers(list, "ModelOnly"));
+            EXPECT_FALSE(cursiv::test::offers(list, "FieldOnly"));
+            EXPECT_FALSE(cursiv::test::offers(list, "Unusable"));
           }});
 }
 
 TEST(XsmpcatCompletionProvider, ValueReferencesMatchExpectedType) {
   auto world = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text =
@@ -372,15 +375,15 @@ TEST(XsmpcatCompletionProvider, ValueReferencesMatchExpectedType) {
               "true public constant Smp.Int32 Count = 1 field "
               "Smp.Bool flag = Ye<|> } }",
           .assertion = [](const auto& list) {
-            EXPECT_TRUE(xsmp::hasLabel(list, "Yes"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "Count"));
+            EXPECT_TRUE(cursiv::test::offers(list, "Yes"));
+            EXPECT_FALSE(cursiv::test::offers(list, "Count"));
           }});
 }
 
 TEST(XsmpcatCompletionProvider,
      ReferenceCandidatesCarryDocumentationAndDeprecatedTag) {
   auto world = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue c\nnamespace n { /** Use the replacement.\n * "
@@ -401,23 +404,23 @@ TEST(XsmpcatCompletionProvider,
 
 TEST(XsmpcatCompletionProvider, AssertionContracts) {
   using namespace xsmp;
-  const auto fixture =
-      ::lsp::json::parse(readText(std::filesystem::path(XSMP_FIXTURES_DIR)
-                                  / "lsp/catalogue-completion-contracts.json"));
-  ASSERT_EQ(fixture.object().get("cases").array().size(), 24U);
-  for (const auto& entry : fixture.object().get("cases").array()) {
+  const auto fixture = cursiv::JsonValue::parse(
+      readText(std::filesystem::path(XSMP_FIXTURES_DIR)
+               / "lsp/catalogue-completion-contracts.json"));
+  ASSERT_EQ(fixture.object().at("cases").array().size(), 24U);
+  for (const auto& entry : fixture.object().at("cases").array()) {
     const auto& record = entry.object();
     SCOPED_TRACE(stringAt(record, "name"));
     auto world = xsmp::xsmpcatWorkspace();
     const auto uri = stringAt(record, "uri");
-    ::lsp::CompletionList list;
+    cursiv::lsp::CompletionList list;
     std::shared_ptr<cursiv::Document> document;
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpcat"),
         cursiv::test::ExpectedCompletionCallback{
             .text = stringAt(record, "text"),
             .assertion =
-                [&](const ::lsp::CompletionList& answer) {
+                [&](const cursiv::lsp::CompletionList& answer) {
                   list = answer;
                   document = world.shared().documents->getDocument(uri);
                 },
@@ -427,13 +430,13 @@ TEST(XsmpcatCompletionProvider, AssertionContracts) {
       return std::ranges::find_if(
           list.items, [&](const auto& item) { return item.label == label; });
     };
-    const auto insertion = [](const ::lsp::CompletionItem& item) {
+    const auto insertion = [](const cursiv::lsp::CompletionItem& item) {
       if (item.textEdit)
         return std::visit([](const auto& edit) { return edit.newText; },
                           *item.textEdit);
       return item.insertText.value_or("");
     };
-    for (const auto& raw : record.get("assertions").array()) {
+    for (const auto& raw : record.at("assertions").array()) {
       const auto& assertion = raw.object();
       const auto kind = stringAt(assertion, "kind"),
                  label = stringAt(assertion, "label");
@@ -448,7 +451,7 @@ TEST(XsmpcatCompletionProvider, AssertionContracts) {
                                         [&](const auto& candidate) {
                                           return candidate.label == label;
                                         }),
-                  assertion.get("value").integer());
+                  assertion.at("value").integer());
       } else if (kind == "before") {
         const auto second = find(stringAt(assertion, "value"));
         EXPECT_NE(item, list.items.end());
@@ -457,13 +460,13 @@ TEST(XsmpcatCompletionProvider, AssertionContracts) {
       } else if (kind == "labelAt" || kind == "preselectAt"
                  || kind == "insertStartsWith") {
         const auto index =
-            static_cast<std::size_t>(assertion.get("index").integer());
+            static_cast<std::size_t>(assertion.at("index").integer());
         ASSERT_LT(index, list.items.size());
         const auto& candidate = list.items[index];
         if (kind == "labelAt")
           EXPECT_EQ(candidate.label, label);
         else if (kind == "preselectAt")
-          EXPECT_EQ(candidate.preselect, assertion.get("value").boolean());
+          EXPECT_EQ(candidate.preselect, assertion.at("value").boolean());
         else
           EXPECT_TRUE(
               insertion(candidate).starts_with(stringAt(assertion, "value")));
@@ -479,13 +482,13 @@ TEST(XsmpcatCompletionProvider, AssertionContracts) {
           ASSERT_TRUE(item->textEdit);
           const auto text = std::visit(
               [&](const auto& edit) {
-                ::lsp::TextEdit value;
+                cursiv::TextEdit value;
                 if constexpr (requires { edit.range; })
                   value.range = edit.range;
                 else
                   value.range = edit.replace;
                 value.newText = edit.newText;
-                return xsmp::applyTextEdits(*document, {value});
+                return cursiv::test::applyEdits(*document, {&value, 1});
               },
               *item->textEdit);
           EXPECT_NE(text.find(expected), std::string::npos);
@@ -500,12 +503,12 @@ TEST(XsmpcatCompletionProvider, KeywordsCompleteAfterTheStartOfADeclaration) {
   auto world = xsmp::xsmpcatWorkspace();
   const auto check = [&](const std::string& body, std::string_view label) {
     SCOPED_TRACE(body);
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpcat"),
         cursiv::test::ExpectedCompletionCallback{
             .text = "catalogue c\nnamespace n {\n" + body + "\n}\n",
-            .assertion = [&](const ::lsp::CompletionList& list) {
-              EXPECT_TRUE(xsmp::hasLabel(list, label));
+            .assertion = [&](const cursiv::lsp::CompletionList& list) {
+              EXPECT_TRUE(cursiv::test::offers(list, label));
             }});
   };
   check("  public cl<|>", "Class");
@@ -519,15 +522,15 @@ TEST(XsmpcatCompletionProvider, KeywordsCompleteAfterTheStartOfADeclaration) {
 
 TEST(XsmpcatCompletionProvider, ModifiersAdmitOnlyWhatTheyApplyTo) {
   auto world = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue c\nnamespace n {\n abstract <|>\n}\n",
-          .assertion = [](const ::lsp::CompletionList& list) {
-            EXPECT_TRUE(xsmp::hasLabel(list, "Class"));
-            EXPECT_TRUE(xsmp::hasLabel(list, "Model"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "Structure"));
-            EXPECT_FALSE(xsmp::hasLabel(list, "Enumeration"));
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
+            EXPECT_TRUE(cursiv::test::offers(list, "Class"));
+            EXPECT_TRUE(cursiv::test::offers(list, "Model"));
+            EXPECT_FALSE(cursiv::test::offers(list, "Structure"));
+            EXPECT_FALSE(cursiv::test::offers(list, "Enumeration"));
           }});
 }
 
@@ -552,6 +555,8 @@ TEST(XsmpcatCompletionProvider, UuidGoesBeforeWhatTheDeclarationStartsWith) {
   check("  public pri<|>", "  /** @uuid U */\n  public primitive Name");
   check("  @Foo(1) public <|>",
         "  /** @uuid U */\n  @Foo(1) public primitive Name");
+  check("  @Foo(1) protected <|>",
+        "  /** @uuid U */\n  @Foo(1) protected primitive Name");
   check("  /** a */\n  public <|>",
         "  /** a\n   * @uuid U\n   */\n  public primitive Name");
   check("  /** a */\n  <|>", "  /** a\n   * @uuid U\n   */\n  primitive Name");
@@ -570,31 +575,31 @@ TEST(XsmpcatCompletionProvider, NamePositionsOfferNoKeyword) {
         "catalogue c\nnamespace n { struct <|> }",
         "catalogue c\nnamespace n { using <|> }",
         "catalogue c\nnamespace n { struct S { field n.S <|> } }"})
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpcat"),
         cursiv::test::ExpectedCompletionCallback{
             .text = text, .assertion = [&](const auto& list) {
               EXPECT_TRUE(list.items.empty()) << text;
             }});
   // `in` is still the direction of a parameter.
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue c\nnamespace n { model M { def void f(<|>) } }",
           .assertion = [](const auto& list) {
-            EXPECT_TRUE(xsmp::hasLabel(list, "in"));
-            EXPECT_TRUE(xsmp::hasLabel(list, "inout"));
+            EXPECT_TRUE(cursiv::test::offers(list, "in"));
+            EXPECT_TRUE(cursiv::test::offers(list, "inout"));
           }});
 }
 
 TEST(XsmpcatCompletionProvider, EnumerationBodyOffersTheLiteralSnippet) {
   auto world = xsmp::xsmpcatWorkspace();
   for (const std::string body : {"<|>", "A = 1, <|>"})
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpcat"),
         cursiv::test::ExpectedCompletionCallback{
             .text = "catalogue c\nnamespace n { enum E { " + body + " } }",
-            .assertion = [](const ::lsp::CompletionList& list) {
+            .assertion = [](const cursiv::lsp::CompletionList& list) {
               ASSERT_EQ(list.items.size(), 1u);
               EXPECT_EQ(list.items[0].label, "Enumeration Literal");
               EXPECT_EQ(list.items[0].insertText, "${1:Literal} = ${2:0}");
@@ -602,12 +607,12 @@ TEST(XsmpcatCompletionProvider, EnumerationBodyOffersTheLiteralSnippet) {
   // Not for the name of the enumeration, nor after a whole literal.
   for (const std::string text :
        {"enum <|>", "enum E { A <|> }", "enum E { A = 1 <|> }"})
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpcat"),
         cursiv::test::ExpectedCompletionCallback{
             .text = "catalogue c\nnamespace n { " + text + " }",
-            .assertion = [](const ::lsp::CompletionList& list) {
-              EXPECT_FALSE(xsmp::hasLabel(list, "Enumeration Literal"));
+            .assertion = [](const cursiv::lsp::CompletionList& list) {
+              EXPECT_FALSE(cursiv::test::offers(list, "Enumeration Literal"));
             }});
 }
 
@@ -652,26 +657,26 @@ TEST(XsmpcatCompletionProvider, NoValueInsideAToken) {
   auto world = xsmp::xsmpcatWorkspace();
   xsmp::loadXsmpcatBuiltins(world.shared());
   for (const std::string value : {"\"ab<|>c\"", "12<|>3"})
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpcat"),
         cursiv::test::ExpectedCompletionCallback{
             .text = "catalogue c\nnamespace n { model M { field Smp.Int32 x = "
                     + value + " } }",
-            .assertion = [](const ::lsp::CompletionList& list) {
-              EXPECT_FALSE(xsmp::hasLabel(list, "0"));
+            .assertion = [](const cursiv::lsp::CompletionList& list) {
+              EXPECT_FALSE(cursiv::test::offers(list, "0"));
             }});
 }
 
 TEST(XsmpcatCompletionProvider, InitializerOfAMemberIsNotTheValueOfTheField) {
   auto world = xsmp::xsmpcatWorkspace();
   xsmp::loadXsmpcatBuiltins(world.shared());
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "catalogue c\nnamespace n { public struct P { public field "
                   "Smp.Int32 x } model M { field P p = { .x = <|> } } }",
-          .assertion = [](const ::lsp::CompletionList& list) {
-            EXPECT_FALSE(xsmp::hasLabel(list, "{.x = 0}"));
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
+            EXPECT_FALSE(cursiv::test::offers(list, "{.x = 0}"));
           }});
 }
 
@@ -680,33 +685,33 @@ TEST(XsmpcatCompletionProvider, DefaultValuesStayShort) {
   xsmp::loadXsmpcatBuiltins(world.shared());
   const std::string head = "catalogue c\nnamespace n {\n";
   // A structure that holds itself, several times.
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = head + "struct T { field T a field T b field T c = <|> }\n}",
-          .assertion = [](const ::lsp::CompletionList& list) {
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
             ASSERT_FALSE(list.items.empty());
             EXPECT_LT(list.items[0].label.size(), 200u) << list.items[0].label;
           }});
   // Arrays inside arrays.
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = head
                   + "array A = Smp.Int32[1000] array B = A[1000] array C = "
                     "B[1000] struct S { field C x = <|> }\n}",
-          .assertion = [](const ::lsp::CompletionList& list) {
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
             ASSERT_FALSE(list.items.empty());
             EXPECT_LE(list.items[0].label.size(), 4096u);
           }});
   // A small array and a small structure are written out.
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = head
                   + "array A = Smp.Int32[2] public struct P { public field A a "
                     "public field Smp.Bool b } struct S { field P x = <|> }\n}",
-          .assertion = [](const ::lsp::CompletionList& list) {
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
             ASSERT_FALSE(list.items.empty());
             EXPECT_EQ(list.items[0].label, "{.a = {0, 0}, .b = false}");
           }});
@@ -723,7 +728,7 @@ TEST(XsmpcatCompletionProvider, TriggerCharacters) {
 TEST(XsmpcatCompletionProvider, OffersAnAttributeOnAnArrayThroughAParentUsage) {
   auto world = xsmp::xsmpcatWorkspace();
   xsmp::loadXsmpcatBuiltins(world.shared<xsmp::XsmpSharedServices>());
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpcat"),
       cursiv::test::ExpectedCompletionCallback{
           .text = R"(catalogue demo
@@ -739,7 +744,7 @@ namespace demo
     public array Values = demo.Int32[4]
 }
 )",
-          .assertion = [](const ::lsp::CompletionList& list) {
+          .assertion = [](const cursiv::lsp::CompletionList& list) {
             EXPECT_NE(findItem(list, "OnValueType"), nullptr);
             EXPECT_EQ(findItem(list, "OnModel"), nullptr);
           }});

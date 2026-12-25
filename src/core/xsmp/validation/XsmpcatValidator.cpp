@@ -10,8 +10,6 @@
 #include <initializer_list>
 #include <map>
 #include <mutex>
-#include <set>
-#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -267,12 +265,8 @@ void checkDuplicatedMember(DuplicateMemberMap& duplicates,
       std::vector<cursiv::DiagnosticRelatedInformation> related;
       for (const auto* duplicate : bucket) {
         if (!collides(duplicate)) continue;
-        const auto* document = duplicate->getDocument();
-        if (!document || duplicate->cstNodeId == cursiv::kNoNode) continue;
-        const auto& cst = document->parseResult.cst()[duplicate->cstNodeId];
-        related.push_back({.uri = std::string(document->uri),
-                           .message = qualifiedName(*duplicate),
-                           .range = {.begin = cst.begin, .end = cst.end}});
+        related.push_back(
+            accept.relatedInformation(*duplicate, qualifiedName(*duplicate)));
       }
 
       accept
@@ -1203,21 +1197,14 @@ void XsmpcatValidator::checkField(const Field& field, Acceptor& accept) const {
           .property<&Field::type>();
     } else {
       if (const auto* invalidField = fieldSummary(*type).nonValueTypeField) {
-        std::vector<cursiv::DiagnosticRelatedInformation> related;
-        if (invalidField->cstNodeId != cursiv::kNoNode) {
-          const auto span = rangeForFeature(*invalidField, "name");
-          related.push_back(
-              {.uri = std::string(documentOf(*invalidField).uri),
-               .message = "Non-ValueType field " + qualifiedName(*invalidField),
-               .range = span});
-        }
         accept
             .error(field,
                    "A Field of a Model or Service shall not use a type "
                    "containing non-ValueType fields.")
             .property<&Field::type>()
             .relatedInformation(
-                std::span<const cursiv::DiagnosticRelatedInformation>(related));
+                *invalidField,
+                "Non-ValueType field " + qualifiedName(*invalidField));
       }
     }
   } else if (!isA<ValueType>(type)) {
@@ -1248,17 +1235,9 @@ void XsmpcatValidator::checkField(const Field& field, Acceptor& accept) const {
       auto diagnostic = component ? accept.error(field, message)
                                   : accept.warning(field, message);
       diagnostic.property<&Field::type>();
-      if (nested) {
-        const auto* document = nested->getDocument();
-        if (document && nested->cstNodeId != cursiv::kNoNode) {
-          const auto [begin, end] = rangeForFeature(*nested, "name");
-          const cursiv::DiagnosticRelatedInformation related{
-              .uri = std::string(document->uri),
-              .message = "String8 field " + qualifiedName(*nested),
-              .range = {.begin = begin, .end = end}};
-          diagnostic.relatedInformation({&related, 1});
-        }
-      }
+      if (nested)
+        diagnostic.relatedInformation(
+            *nested, "String8 field " + qualifiedName(*nested));
     }
   }
 
@@ -1711,16 +1690,12 @@ void XsmpcatValidator::checkNamespace(const Namespace& ns,
         || cursiv::ast_cast<const Catalogue>(&candidate)) {
       return;
     }
-    const auto [begin, end] = rangeForFeature(candidate, "name", 0);
-    related.push_back({.uri = std::string(documentOf(candidate).uri),
-                       .message = std::string(description.name),
-                       .range = {.begin = begin, .end = end}});
+    related.push_back(accept.relatedInformation(candidate, description.name));
   });
   if (!related.empty()) {
     accept.error(ns, "Duplicated name.")
         .property<&NamedElement::name>()
-        .relatedInformation(
-            std::span<const cursiv::DiagnosticRelatedInformation>(related));
+        .relatedInformation(related);
   }
 }
 
@@ -1740,24 +1715,20 @@ void XsmpcatValidator::checkType(const Type& type, Acceptor& accept) const {
     // Duplicated UUID: workspace-wide, unfiltered by project visibility,
     // excluding builtins.
     const auto workspace = workspaceFacts();
-    const auto& documents = *services.shared.documents;
     std::vector<cursiv::DiagnosticRelatedInformation> related;
     if (const auto same = workspace->duplicatedUuids.find(foldedUuid(uuid));
         same != workspace->duplicatedUuids.end())
       for (const auto& description : same->second) {
-        const auto& candidate = resolveNode(documents, description);
+        const auto& candidate = *description.node;
         if (&candidate == &type) continue;
-        const auto [begin, end] = rangeForFeature(candidate, "name", 0);
-        related.push_back({.uri = std::string(documentOf(candidate).uri),
-                           .message = std::string(description.name),
-                           .range = {.begin = begin, .end = end}});
+        related.push_back(
+            accept.relatedInformation(candidate, description.name));
       }
     if (!related.empty()) {
       accept.error(type, "Duplicated UUID.")
           .range({.begin = uuidTag->begin, .end = uuidTag->end})
           .data(diagnosticData(DuplicatedUuid))
-          .relatedInformation(
-              std::span<const cursiv::DiagnosticRelatedInformation>(related));
+          .relatedInformation(related);
     }
   }
 
@@ -1782,7 +1753,7 @@ XsmpcatValidator::readWorkspaceFacts() const {
       nullptr, {}, [&](const cursiv::AstNodeDescription& description) {
         if (!description.type) return true;
         if (description.type->derivesFrom(&cursiv::kAstTypeTag<Service>)) {
-          const auto& node = resolveNode(documents, description);
+          const auto& node = *description.node;
           facts->servicesByName[cursiv::ast_cast<const Service>(&node)->name]
               .push_back(description);
         } else if (description.type->derivesFrom(
@@ -1804,8 +1775,7 @@ XsmpcatValidator::readWorkspaceFacts() const {
         &cursiv::kAstTypeTag<Type>, suspects,
         [&](const cursiv::AstNodeDescription& description) {
           // A tag that is no UUID cannot have the UUID of another type.
-          if (const auto tag =
-                  docTag(resolveNode(documents, description), "uuid");
+          if (const auto tag = docTag(*description.node, "uuid");
               tag && isUUID(*tag))
             typesByUuid[foldedUuid(*tag)].push_back(description);
           return true;
@@ -1827,17 +1797,13 @@ void XsmpcatValidator::checkDuplicatedTypeName(const Type& type,
   std::vector<cursiv::DiagnosticRelatedInformation> related;
   visitSameName(type, [&](const cursiv::AstNode& candidate,
                           const cursiv::AstNodeDescription& description) {
-    const auto [begin, end] = rangeForFeature(candidate, "name", 0);
-    related.push_back({.uri = std::string(documentOf(candidate).uri),
-                       .message = std::string(description.name),
-                       .range = {.begin = begin, .end = end}});
+    related.push_back(accept.relatedInformation(candidate, description.name));
   });
   if (!related.empty()) {
     accept.error(type, "Duplicated Type name.")
         .property<&NamedElement::name>()
         .data(diagnosticData(DuplicatedTypeName))
-        .relatedInformation(
-            std::span<const cursiv::DiagnosticRelatedInformation>(related));
+        .relatedInformation(related);
   }
 }
 
@@ -1850,12 +1816,11 @@ void XsmpcatValidator::visitSameName(
   // (XsmpcatScopeComputation), not its simple `name`: match that key.
   const auto visible = services.shared.projectManager->getVisibleDocumentIds(
       documentOf(element));
-  const auto& documents = *services.shared.documents;
   (void)services.shared.indexManager->visitByName(
       {qualifiedName(element), true},
       [&](const cursiv::AstNodeDescription& description) {
         if (visible->contains(description.documentId)) {
-          const auto& candidate = resolveNode(documents, description);
+          const auto& candidate = *description.node;
           // Every exported NamedElement counts, whatever its kind.
           if (&candidate != &element
               && cursiv::ast_cast<const NamedElement>(&candidate))
@@ -1891,7 +1856,6 @@ void XsmpcatValidator::checkCatalogue(const Catalogue& catalogue,
   // Workspace-wide, unfiltered by project visibility, exempting builtins. Needs
   // the Catalogue exported to the global index by `XsmpcatScopeComputation`.
   if (!catalogue.name.empty() && !isBuiltinUri(documentOf(catalogue).uri)) {
-    const auto& documents = *services.shared.documents;
     std::vector<cursiv::DiagnosticRelatedInformation> related;
     (void)services.shared.indexManager->visitByName(
         {catalogue.name, true},
@@ -1899,19 +1863,16 @@ void XsmpcatValidator::checkCatalogue(const Catalogue& catalogue,
           if (!description.type
               || !description.type->derivesFrom(&cursiv::kAstTypeTag<Document>))
             return true;
-          const auto& candidate = resolveNode(documents, description);
+          const auto& candidate = *description.node;
           if (&candidate == &catalogue) return true;
-          const auto [begin, end] = rangeForFeature(candidate, "name", 0);
-          related.push_back({.uri = std::string(documentOf(candidate).uri),
-                             .message = std::string(description.name),
-                             .range = {.begin = begin, .end = end}});
+          related.push_back(
+              accept.relatedInformation(candidate, description.name));
           return true;
         });
     if (!related.empty()) {
       accept.error(catalogue, "Duplicated Document name.")
           .property<&NamedElement::name>()
-          .relatedInformation(
-              std::span<const cursiv::DiagnosticRelatedInformation>(related));
+          .relatedInformation(related);
     }
   }
 
@@ -1935,20 +1896,15 @@ void XsmpcatValidator::checkCatalogue(const Catalogue& catalogue,
     const auto workspace = workspaceFacts();
     if (const auto it = workspace->catalogueCycles.find(document.id);
         it != workspace->catalogueCycles.end()) {
-      const auto& documents = *services.shared.documents;
       std::vector<cursiv::DiagnosticRelatedInformation> related;
       for (const auto& participant : it->second) {
-        const auto& node = resolveNode(documents, participant);
-        const auto [begin, end] = rangeForFeature(node, "name", 0);
-        related.push_back({.uri = std::string(documentOf(node).uri),
-                           .message = std::string(participant.name),
-                           .range = {.begin = begin, .end = end}});
+        const auto& node = *participant.node;
+        related.push_back(accept.relatedInformation(node, participant.name));
       }
       accept
           .error(catalogue, "Catalogues shall not have circular dependencies.")
           .keyword("catalogue")
-          .relatedInformation(
-              std::span<const cursiv::DiagnosticRelatedInformation>(related));
+          .relatedInformation(related);
     }
   }
 }
@@ -1967,21 +1923,17 @@ XsmpcatValidator::computeCatalogueCycles(
   using cursiv::AstNodeDescription;
   using cursiv::DocumentId;
 
-  const auto& documents = *services.shared.documents;
   std::map<DocumentId, std::vector<DocumentId>> graph;
   for (const auto& [docId, description] : catalogues) {
-    const auto& candidate = resolveNode(documents, description);
-    std::set<DocumentId> dependencies;
-    for (const auto& reference :
-         services.referenceDescriptionProvider->createDescriptions(
-             documentOf(candidate), cursiv::kNoCancel)) {
-      if (reference.local || !reference.isResolved()) continue;
-      const auto targetId = reference.targetDocumentId;
+    const auto& candidate = *description.node;
+    auto& dependencies = graph[docId];
+    const auto references =
+        services.referenceDescriptionProvider->createDescriptions(
+            documentOf(candidate), cursiv::kNoCancel);
+    for (const auto targetId : references.targets())
       if (targetId != docId && catalogues.contains(targetId))
-        dependencies.insert(targetId);
-    }
-    graph.emplace(docId, std::vector<DocumentId>(dependencies.begin(),
-                                                 dependencies.end()));
+        dependencies.push_back(targetId);
+    std::ranges::sort(dependencies);
   }
 
   std::map<DocumentId, std::vector<AstNodeDescription>> cycles;
@@ -2005,21 +1957,16 @@ void XsmpcatValidator::checkService(const Service& service,
   const auto workspace = workspaceFacts();
   const auto same = workspace->servicesByName.find(service.name);
   if (same == workspace->servicesByName.end()) return;
-  const auto& documents = *services.shared.documents;
   std::vector<cursiv::DiagnosticRelatedInformation> related;
   for (const auto& description : same->second) {
-    const auto& candidate = resolveNode(documents, description);
+    const auto& candidate = *description.node;
     if (&candidate == &service) continue;
-    const auto [begin, end] = rangeForFeature(candidate, "name", 0);
-    related.push_back({.uri = std::string(documentOf(candidate).uri),
-                       .message = std::string(description.name),
-                       .range = {.begin = begin, .end = end}});
+    related.push_back(accept.relatedInformation(candidate, description.name));
   }
   if (!related.empty()) {
     accept.error(service, "Duplicated Service name.")
         .property<&NamedElement::name>()
-        .relatedInformation(
-            std::span<const cursiv::DiagnosticRelatedInformation>(related));
+        .relatedInformation(related);
   }
 }
 

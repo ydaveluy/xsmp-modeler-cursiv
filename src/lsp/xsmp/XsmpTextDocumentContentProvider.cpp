@@ -45,12 +45,15 @@ std::optional<std::string> serverFileContent(
 
 }  // namespace
 
-std::optional<::lsp::TextDocumentContentResult>
+std::optional<cursiv::lsp::TextDocumentContentResult>
 XsmpTextDocumentContentProvider::provideTextDocumentContent(
-    const ::lsp::TextDocumentContentParams& params) const {
-  auto content = serverFileContent(shared, params.uri.toString());
+    const cursiv::lsp::TextDocumentContentParams& params,
+    const cursiv::CancellationToken& token) const {
+  cursiv::throwIfCancelled(token);
+  auto content = serverFileContent(shared, params.uri);
+  cursiv::throwIfCancelled(token);
   if (!content) return std::nullopt;
-  return ::lsp::TextDocumentContentResult{std::move(*content)};
+  return cursiv::lsp::TextDocumentContentResult{std::move(*content)};
 }
 
 }  // namespace xsmp

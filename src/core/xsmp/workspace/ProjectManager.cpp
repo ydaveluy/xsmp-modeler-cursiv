@@ -61,7 +61,7 @@ class XsmpIndexManager final : public cursiv::DefaultIndexManager {
     DefaultIndexManager::updateReferences(document, token);
     std::unordered_set<cursiv::DocumentId> targets;
     if (const auto* references = document.parseResult.references.get())
-      references->visitResolved(references->handles,
+      references->visitResolved(references->handles, token,
                                 [&](cursiv::TextOffset, cursiv::TextOffset,
                                     const cursiv::AstNode& target, bool) {
                                   if (const auto* home = target.getDocument();
@@ -228,18 +228,15 @@ std::string_view builtinStandard(std::string_view uri) {
 }
 
 ProjectManager::ProjectManager(cursiv::SharedCoreServices& shared)
-    : cursiv::DefaultSharedCoreService(shared),
-      _builder(shared.documentBuilder.get()) {
+    : cursiv::DefaultSharedCoreService(shared) {
   // Replaces the default index manager, so project visibility drives relinking.
   shared.indexManager = std::make_unique<XsmpIndexManager>(shared, *this);
-  _builder->addBuildPhaseListener(*this);
-  _builder->addDocumentUpdateListener(*this);
-}
-
-ProjectManager::~ProjectManager() {
-  if (!_builder) return;
-  _builder->removeBuildPhaseListener(*this);
-  _builder->removeDocumentUpdateListener(*this);
+  _subscriptions = {
+      shared.documentBuilder->onUpdate(
+          [this](auto changed, auto deleted) { onUpdate(changed, deleted); }),
+      shared.documentBuilder->onBuildPhase(
+          cursiv::DocumentState::IndexedContent,
+          [this](auto, const auto&) { onContentIndexed(); })};
 }
 
 void ProjectManager::clearCaches() {
@@ -258,11 +255,8 @@ void ProjectManager::contributionsChanged() {
           *document, cursiv::DocumentState::ComputedScopes);
 }
 
-void ProjectManager::onBuildPhase(cursiv::DocumentState reached,
-                                  std::span<cursiv::Document* const>,
-                                  const cursiv::CancellationToken&) {
-  if (reached != cursiv::DocumentState::IndexedContent || !_clearWhenParsed)
-    return;
+void ProjectManager::onContentIndexed() {
+  if (!_clearWhenParsed) return;
   _clearWhenParsed = false;
   clearCaches();
 }

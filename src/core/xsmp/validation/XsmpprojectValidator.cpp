@@ -4,10 +4,8 @@
 #include <cursiv/utils/UriUtils.hpp>
 #include <cursiv/validation/Diagnostic.hpp>
 #include <cursiv/workspace/Document.hpp>
-#include <cursiv/workspace/Documents.hpp>
 #include <cursiv/workspace/FileSystemProvider.hpp>
 #include <cursiv/workspace/IndexManager.hpp>
-#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -92,7 +90,6 @@ void XsmpprojectValidator::checkProject(const Project& project,
   }
 
   if (!project.name.empty()) {
-    const auto& documents = *_services.shared().documents;
     // Point the diagnostic at every other project sharing this name (their name
     // segment and document URI).
     std::vector<cursiv::DiagnosticRelatedInformation> related;
@@ -102,20 +99,16 @@ void XsmpprojectValidator::checkProject(const Project& project,
           if (!description.type
               || !description.type->derivesFrom(&cursiv::kAstTypeTag<Project>))
             return true;
-          const auto& node = resolveNode(documents, description);
+          const auto& node = *description.node;
           // The project being validated is itself indexed.
           if (&node == &project) return true;
-          const auto [begin, end] = rangeForFeature(node, "name", 0);
-          related.push_back({.uri = std::string(documentOf(node).uri),
-                             .message = std::string(project.name),
-                             .range = {.begin = begin, .end = end}});
+          related.push_back(accept.relatedInformation(node, project.name));
           return true;
         });
     if (!related.empty()) {
       accept.error(project, "Duplicated project name")
           .property<&Project::name>()
-          .relatedInformation(
-              std::span<const cursiv::DiagnosticRelatedInformation>(related));
+          .relatedInformation(related);
     }
   }
 

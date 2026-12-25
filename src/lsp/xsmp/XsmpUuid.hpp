@@ -1,7 +1,8 @@
 #pragma once
 
 #include <array>
-#include <cursiv/text/LspPosition.hpp>
+#include <cursiv/text/TextEdit.hpp>
+#include <cursiv/utils/Cancellation.hpp>
 #include <cursiv/workspace/Document.hpp>
 #include <iomanip>
 #include <optional>
@@ -49,21 +50,22 @@ inline std::optional<cursiv::CstLeaf> docCommentBefore(
 // The edit that gives the declaration at `start` a new `@uuid`. The tag takes
 // its own line at the end of the doc comment before it, or else a new comment
 // is written.
-inline ::lsp::TextEdit uuidEdit(const cursiv::Document& document,
-                                cursiv::TextOffset start) {
+inline cursiv::TextEdit uuidEdit(const cursiv::Document& document,
+                                 cursiv::TextOffset start,
+                                 const cursiv::CancellationToken& token) {
   const auto& lines = document.textDocument();
   const auto comment = docCommentBefore(document, start);
   const auto at = comment ? comment->begin : start;
 
   // What stands before on the line, as blanks.
-  const auto line =
-      lines.offsetAt({.line = lines.positionAt(at).line, .character = 0});
+  const auto line = lines.offsetAt(
+      {.line = lines.positionAt(at, token).line, .character = 0}, token);
   std::string indentation(lines.getText().substr(line, at - line));
   for (auto& c : indentation)
     if (c != '\t') c = ' ';
 
   if (!comment) {
-    const auto position = cursiv::toLsp(lines.positionAt(start));
+    const auto position = lines.positionAt(start, token);
     return {.range = {.start = position, .end = position},
             .newText = "/** @uuid " + newUuid() + " */\n" + indentation};
   }
@@ -75,7 +77,7 @@ inline ::lsp::TextEdit uuidEdit(const cursiv::Document& document,
   text.replace(last + 1, close - last - 1,
                (text[last] == '\n' ? "" : "\n") + indentation + " * @uuid "
                    + newUuid() + "\n" + indentation + " ");
-  return {.range = cursiv::toLsp(lines.rangeAt(comment->begin, comment->end)),
+  return {.range = lines.rangeAt(comment->begin, comment->end, token),
           .newText = std::move(text)};
 }
 

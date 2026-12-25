@@ -1,24 +1,24 @@
 #include "SmpDiagnosticsPublisher.hpp"
 
 #include <algorithm>
+#include <cursiv/protocol/Messages.hpp>
+#include <cursiv/protocol/Types.hpp>
 #include <cursiv/runtime/LanguageClient.hpp>
+#include <cursiv/validation/Diagnostic.hpp>
 #include <xsmp/Json.hpp>
 #include <xsmp/smp/SmpService.hpp>
 
 namespace xsmp {
 
-void SmpDiagnosticsPublisher::onBuildPhase(cursiv::DocumentState reached,
-                                           std::span<cursiv::Document* const>,
-                                           const cursiv::CancellationToken&) {
-  if (reached != cursiv::DocumentState::Validated || !_shared.languageClient)
-    return;
+void SmpDiagnosticsPublisher::publish() {
+  if (!_shared.languageClient) return;
 
   // Taken in any case, so that the changes do not stay queued.
   if (const auto changes = takeMirrorChanges(_shared); _contentRefresh) {
     const auto refresh = [&](const std::string& uri) {
-      _shared.languageClient->sendRequest(
-          "workspace/textDocumentContent/refresh", JsonObject{{"uri", uri}},
-          [](const Json&) {});
+      _shared.languageClient
+          ->sendRequest<cursiv::lsp::TextDocumentContentRefreshRequest>(
+              {.uri = uri});
     };
     std::ranges::for_each(changes.changed, refresh);
     std::ranges::for_each(changes.deleted, refresh);
@@ -35,28 +35,31 @@ void SmpDiagnosticsPublisher::onBuildPhase(cursiv::DocumentState reached,
     if (const auto old = _published.find(uri);
         old != _published.end() && old->second == findings)
       continue;
-    ::lsp::PublishDiagnosticsParams params;
-    params.uri = ::lsp::Uri::parse(uri);
+    cursiv::lsp::PublishDiagnosticsParams params;
+    params.uri = uri;
     for (const auto& [message, severity] : findings) {
-      ::lsp::Diagnostic diagnostic;
+      cursiv::lsp::Diagnostic diagnostic;
       // An import finding has no position in the XML file.
       diagnostic.range.start = {.line = 0, .character = 0};
       diagnostic.range.end = {.line = 0, .character = 0};
       diagnostic.message = message;
-      diagnostic.severity = severity == 1 ? ::lsp::DiagnosticSeverity::Error
-                                          : ::lsp::DiagnosticSeverity::Warning;
+      diagnostic.severity = severity == 1 ? cursiv::DiagnosticSeverity::Error
+                                          : cursiv::DiagnosticSeverity::Warning;
       diagnostic.source = "xsmp-smp";
       params.diagnostics.push_back(std::move(diagnostic));
     }
-    _shared.languageClient->publishDiagnostics(std::move(params));
+    _shared.languageClient
+        ->sendNotification<cursiv::lsp::PublishDiagnosticsNotification>(params);
   }
 
   // A URI with no finding left gets an empty list, which clears it.
   for (const auto& [uri, findings] : _published)
     if (!current.contains(uri)) {
-      ::lsp::PublishDiagnosticsParams params;
-      params.uri = ::lsp::Uri::parse(uri);
-      _shared.languageClient->publishDiagnostics(std::move(params));
+      cursiv::lsp::PublishDiagnosticsParams params;
+      params.uri = uri;
+      _shared.languageClient
+          ->sendNotification<cursiv::lsp::PublishDiagnosticsNotification>(
+              params);
     }
 
   _published = std::move(current);

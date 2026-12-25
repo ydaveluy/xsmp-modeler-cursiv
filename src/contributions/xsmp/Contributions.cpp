@@ -131,8 +131,7 @@ Json Registry::summaries(std::string_view kind) const {
                      {"defaultSelected", entry.defaultSelected},
                      {"extensionId", entry.extensionId},
                      {"hasScaffolder", static_cast<bool>(entry.scaffolder)}};
-    if (!entry.description.empty())
-      value.insert("description", entry.description);
+    if (!entry.description.empty()) value["description"] = entry.description;
     result.emplace_back(std::move(value));
   }
   return result;
@@ -157,8 +156,8 @@ Json Registry::wizardPrompts(std::string_view profile,
     if (!entry || entry->kind != kind) return;
     for (const auto& prompt : entry->wizardPrompts) {
       auto value = prompt.object();
-      value.insert("contributionId", entry->id);
-      value.insert("key", entry->id + "." + stringAt(value, "id"));
+      value["contributionId"] = entry->id;
+      value["key"] = entry->id + "." + stringAt(value, "id");
       result.emplace_back(std::move(value));
     }
   };

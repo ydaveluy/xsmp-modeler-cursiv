@@ -10,7 +10,7 @@
 // DefaultFoldingRangeProvider — no xsmpcat code.
 TEST(XsmpcatFoldingRangeProvider, FoldingRangesForBracedBlocks) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectFoldings(
+  cursiv::test::expectFoldings(
       ws.language("xsmpcat"),
       {.text = "catalogue c\n"
                "namespace n\n"
@@ -21,7 +21,7 @@ TEST(XsmpcatFoldingRangeProvider, FoldingRangesForBracedBlocks) {
                "  }\n"
                "}\n",
        .assertion =
-           [](std::span<const ::lsp::FoldingRange> ranges,
+           [](std::span<const cursiv::lsp::FoldingRange> ranges,
               std::span<
                   const std::pair<cursiv::TextOffset, cursiv::TextOffset>>) {
              // At least the namespace body and the struct body fold.
@@ -31,11 +31,12 @@ TEST(XsmpcatFoldingRangeProvider, FoldingRangesForBracedBlocks) {
 
 TEST(XsmpcatFoldingRangeProvider, FoldingStopsAtTypeBodies) {
   auto world = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectFoldings(
+  cursiv::test::expectFoldings(
       world.language("xsmpcat"),
       {.text = "catalogue c\nnamespace n\n{\n struct Payload\n {\n  "
                "field Payload x = {\n   .x = {}\n  }\n }\n}\n",
-       .assertion = [](std::span<const ::lsp::FoldingRange> ranges, auto) {
+       .assertion = [](std::span<const cursiv::lsp::FoldingRange> ranges,
+                       auto) {
          EXPECT_EQ(ranges.size(), 2u);
          EXPECT_TRUE(std::ranges::none_of(
              ranges, [](const auto& range) { return range.startLine >= 5; }));
@@ -45,11 +46,12 @@ TEST(XsmpcatFoldingRangeProvider, FoldingStopsAtTypeBodies) {
 TEST(XsmpcatFoldingRangeProvider,
      FoldingIncludesCommentsWithoutFoldingBlankTrivia) {
   auto world = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectFoldings(
+  cursiv::test::expectFoldings(
       world.language("xsmpcat"),
       {.text = "catalogue c\n\n\n/** First line.\n * More details.\n "
                "*/\nnamespace n\n{\n struct S {}\n}\n",
-       .assertion = [](std::span<const ::lsp::FoldingRange> ranges, auto) {
+       .assertion = [](std::span<const cursiv::lsp::FoldingRange> ranges,
+                       auto) {
          EXPECT_EQ(ranges.size(), 2u);
          EXPECT_TRUE(std::ranges::any_of(
              ranges, [](const auto& range) { return range.startLine == 3; }));

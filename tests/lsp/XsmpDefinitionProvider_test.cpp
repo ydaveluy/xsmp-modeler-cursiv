@@ -5,6 +5,7 @@
 #include <cursiv/navigation/DocumentHighlightProvider.hpp>
 #include <cursiv/navigation/TypeDefinitionProvider.hpp>
 #include <cursiv/references/References.hpp>
+#include <cursiv/utils/JsonValue.hpp>
 #include <filesystem>
 #include <vector>
 #include <xsmp/Builtins.hpp>
@@ -20,9 +21,8 @@ TEST(XsmpDefinitionProvider, TemplateParameterDefinitionInsidePathToken) {
                             "file:///outline/template.xsmpsed");
   auto result = world.language("xsmpsed").definitionProvider->getDefinition(
       *input.document, input.position, cursiv::kNoCancel);
-  ASSERT_TRUE(result);
-  ASSERT_EQ(result->size(), 1u);
-  auto target = result->front().targetSelectionRange;
+  ASSERT_EQ(result.size(), 1u);
+  auto target = result.front().targetSelectionRange;
   EXPECT_EQ(target.start.line, 0u);
   EXPECT_EQ(target.start.character, 10u);
   EXPECT_EQ(target.end.character, 14u);
@@ -30,7 +30,7 @@ TEST(XsmpDefinitionProvider, TemplateParameterDefinitionInsidePathToken) {
 
 TEST(XsmpDefinitionProvider, PathAndTemplateDefinitionContracts) {
   using namespace xsmp;
-  const auto records = ::lsp::json::parse(
+  const auto records = cursiv::JsonValue::parse(
       readText(std::filesystem::path(XSMP_FIXTURES_DIR)
                / "lsp/deployment-navigation-contracts.json"));
   const auto* cases = records.object().find("cases");
@@ -60,19 +60,17 @@ TEST(XsmpDefinitionProvider, PathAndTemplateDefinitionContracts) {
             .definitionProvider->getDefinition(*input.document, input.position,
                                                cursiv::kNoCancel);
     const auto& targets = record.find("targets")->array();
-    ASSERT_EQ(result ? result->size() : 0u, targets.size());
+    ASSERT_EQ(result.size(), targets.size());
     for (std::size_t i = 0; i < targets.size(); ++i) {
-      const auto& actual = (*result)[i];
+      const auto& actual = result[i];
       const auto& expected = targets[i].object();
-      EXPECT_EQ(actual.targetUri.toString(), stringAt(expected, "uri"));
+      EXPECT_EQ(actual.targetUri, stringAt(expected, "uri"));
       const auto target =
           world.shared().documents->getDocument(stringAt(expected, "uri"));
       ASSERT_TRUE(target);
       const auto range = actual.targetSelectionRange;
-      const auto begin = target->textDocument().offsetAt(
-                     cursiv::fromLsp(range.start)),
-                 end = target->textDocument().offsetAt(
-                     cursiv::fromLsp(range.end));
+      const auto begin = target->textDocument().offsetAt(range.start),
+                 end = target->textDocument().offsetAt(range.end);
       EXPECT_EQ(target->textDocument().getText().substr(begin, end - begin),
                 stringAt(expected, "name"));
     }
@@ -85,16 +83,16 @@ TEST(XsmpDefinitionProvider, PathAndTemplateDefinitionContracts) {
 // expected target range (index 0); `<|>` marks the cursor on the reference.
 TEST(XsmpDefinitionProvider, GoToDefinitionResolvesTypeReference) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectGoToDefinition(
-      ws.language("xsmpcat"), {
-                                  .text = "catalogue c\n"
-                                          "namespace n\n"
-                                          "{\n"
-                                          "  primitive <|P|>\n"
-                                          "  struct S { field <|>P x }\n"
-                                          "}\n",
-                                  .rangeIndex = std::size_t{0},
-                              });
+  cursiv::test::expectGoToDefinition(ws.language("xsmpcat"),
+                                     {
+                                         .text = "catalogue c\n"
+                                                 "namespace n\n"
+                                                 "{\n"
+                                                 "  primitive <|P|>\n"
+                                                 "  struct S { field <|>P x }\n"
+                                                 "}\n",
+                                         .rangeIndex = std::size_t{0},
+                                     });
 }
 
 TEST(XsmpDefinitionProvider, GoToTypeDefinitionIsAdvertisedAndResolvesType) {
@@ -107,11 +105,10 @@ TEST(XsmpDefinitionProvider, GoToTypeDefinitionIsAdvertisedAndResolvesType) {
   auto result =
       world.language("xsmpcat").typeDefinitionProvider->getTypeDefinition(
           *input.document, input.position, cursiv::kNoCancel);
-  ASSERT_TRUE(result);
-  ASSERT_EQ(result->size(), 1u);
-  EXPECT_EQ(result->front().targetSelectionRange.start.line, 1u);
-  EXPECT_EQ(result->front().targetSelectionRange.end.character
-                - result->front().targetSelectionRange.start.character,
+  ASSERT_EQ(result.size(), 1u);
+  EXPECT_EQ(result.front().targetSelectionRange.start.line, 1u);
+  EXPECT_EQ(result.front().targetSelectionRange.end.character
+                - result.front().targetSelectionRange.start.character,
             7u);
 }
 
@@ -127,15 +124,13 @@ TEST(XsmpDefinitionProvider, GoToTypeDefinitionOnAMemberReachesItsType) {
   const auto check = [&](std::string_view word, std::string_view declared) {
     SCOPED_TRACE(word);
     const auto at = static_cast<cursiv::TextOffset>(text.find(word));
-    const auto position =
-        cursiv::toLsp(document->textDocument().positionAt(at));
+    const auto position = document->textDocument().positionAt(at);
     const auto links =
         world.language("xsmpcat").typeDefinitionProvider->getTypeDefinition(
             *document, position, cursiv::kNoCancel);
-    ASSERT_TRUE(links);
-    ASSERT_EQ(links->size(), 1u);
+    ASSERT_EQ(links.size(), 1u);
     const auto start = document->textDocument().offsetAt(
-        cursiv::fromLsp(links->front().targetSelectionRange.start));
+        links.front().targetSelectionRange.start);
     EXPECT_EQ(start, text.find(declared));
   };
   check("f constant", "E {");
@@ -173,7 +168,7 @@ TEST(XsmpDefinitionProvider, PlaceholdersAreReferencesOfTheirParameter) {
 
   const auto highlights =
       language.documentHighlightProvider->getDocumentHighlight(
-          *document, cursiv::toLsp(document->textDocument().positionAt(at)),
+          *document, document->textDocument().positionAt(at),
           cursiv::kNoCancel);
   EXPECT_EQ(highlights.size(), 3u);
 }

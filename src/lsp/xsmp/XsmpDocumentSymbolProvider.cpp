@@ -2,7 +2,6 @@
 #include <cursiv/references/NameProvider.hpp>
 #include <cursiv/symbols/NodeKindProvider.hpp>
 #include <cursiv/syntax-tree/AstReflection.hpp>
-#include <cursiv/text/LspPosition.hpp>
 #include <functional>
 #include <xsmp/AttributeHelper.hpp>
 #include <xsmp/XsmpDocumentSymbolProvider.hpp>
@@ -260,14 +259,15 @@ std::optional<std::string> getXsmpNodeDetails(const cursiv::AstNode& node) {
   return details(node);
 }
 
-std::vector<::lsp::DocumentSymbol> XsmpDocumentSymbolProvider::getSymbols(
+std::vector<cursiv::lsp::DocumentSymbol> XsmpDocumentSymbolProvider::getSymbols(
     const cursiv::Document& document,
     const cursiv::CancellationToken& token) const {
   if (!document.hasAst()) return {};
   const auto collect =
-      [&](auto&& self, const Node& node) -> std::vector<::lsp::DocumentSymbol> {
+      [&](auto&& self,
+          const Node& node) -> std::vector<cursiv::lsp::DocumentSymbol> {
     cursiv::throwIfCancelled(token);
-    std::vector<::lsp::DocumentSymbol> nested;
+    std::vector<cursiv::lsp::DocumentSymbol> nested;
     for (auto* child : children(node, services)) {
       auto values = self(self, *child);
       nested.insert(nested.end(), std::make_move_iterator(values.begin()),
@@ -278,21 +278,21 @@ std::vector<::lsp::DocumentSymbol> XsmpDocumentSymbolProvider::getSymbols(
     if (name.empty() || node.cstNodeId == cursiv::kNoNode) return nested;
     const auto& span = document.parseResult.cst()[node.cstNodeId];
 
-    ::lsp::DocumentSymbol symbol;
+    cursiv::lsp::DocumentSymbol symbol;
     symbol.name = name;
     symbol.kind = services.lspShared.nodeKindProvider->getSymbolKind(node);
-    symbol.range =
-        cursiv::toLsp(document.textDocument().rangeAt(span.begin, span.end));
-    const auto nameNode = services.nameProvider->getNameNode(node, &document);
+    symbol.range = document.textDocument().rangeAt(span.begin, span.end, token);
+    const auto nameNode =
+        services.nameProvider->getNameNode(node, &document, token);
     symbol.selectionRange = nameNode
-                                ? cursiv::toLsp(document.textDocument().rangeAt(
-                                      nameNode.begin(), nameNode.end()))
+                                ? document.textDocument().rangeAt(
+                                      nameNode.begin(), nameNode.end(), token)
                                 : symbol.range;
     symbol.children = std::move(nested);
     symbol.detail = details(node);
     if (cursiv::ast_cast<NamedElement>(&node) && docTag(node, "deprecated")) {
       symbol.tags.emplace();
-      symbol.tags->emplace_back(::lsp::SymbolTag::Deprecated);
+      symbol.tags->emplace_back(cursiv::lsp::SymbolTag::Deprecated);
     }
     return {std::move(symbol)};
   };

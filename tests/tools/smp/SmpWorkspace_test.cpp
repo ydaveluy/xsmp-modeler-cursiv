@@ -482,6 +482,47 @@ TEST(SmpWorkspace, ACancelledUpdateStillAppliesItsChanges) {
   EXPECT_EQ(shared->projectManager->getProjects().front()->name, "Renamed");
 }
 
+// An edit that cuts a change of folders cuts its build, never its scan: no
+// later update would look for the files again.
+TEST(SmpWorkspace, ACancelledScanStillFollowsTheFolders) {
+  xsmp::ScratchDirectory dir;
+  const auto kept = dir.write("kept/k.xsmpcat", "catalogue kept\n");
+  const auto left = dir.write("left/l.xsmpcat", "catalogue left\n");
+  const auto added = dir.write("added/sub/a.xsmpcat", "catalogue added\n");
+  dir.write("added/xsmp.project", "project 'Added' source '.'\n");
+  const auto xml = dir.write(
+      "added/model.smpcfg",
+      R"(<Configuration xmlns="http://www.ecss.nl/smp/2025/Smdl/Configuration" Name="Model"/>)");
+  auto shared = xsmp::createXsmpSharedServices();
+  xsmp::registerLanguages(*shared);
+  const auto folder = [&](std::string_view name) {
+    return cursiv::WorkspaceFolder{
+        .uri = cursiv::pathToFileUri((dir.path / name).string()),
+        .name = std::string(name)};
+  };
+  const auto holds = [&](const std::filesystem::path& file) {
+    return shared->documents->hasDocument(cursiv::pathToFileUri(file.string()));
+  };
+  const std::vector before{folder("kept"), folder("left")};
+  shared->workspaceManager->initializeWorkspace(before, cursiv::kNoCancel);
+  ASSERT_TRUE(holds(kept) && holds(left));
+
+  cursiv::CancellationTokenSource superseded;
+  superseded.request_stop();
+  const std::vector after{folder("kept"), folder("added")};
+  EXPECT_THROW(shared->workspaceManager->initializeWorkspace(
+                   after, superseded.get_token()),
+               cursiv::OperationCancelled);
+  EXPECT_TRUE(holds(kept) && holds(added));
+  EXPECT_FALSE(holds(left));
+  const auto mirror = shared->documents->getDocument(
+      xsmp::smpMirrorUri(cursiv::pathToFileUri(xml.string())));
+  ASSERT_TRUE(mirror);
+
+  shared->documentBuilder->update({}, {}, cursiv::kNoCancel);
+  EXPECT_GE(mirror->state.load(), cursiv::DocumentState::IndexedReferences);
+}
+
 // A mirror links a builtin type by its `Id` or by its qualified name.
 TEST(SmpWorkspace, MirrorsResolveBuiltinIdsAndQualifiedNames) {
   auto shared = xsmp::createXsmpSharedServices();

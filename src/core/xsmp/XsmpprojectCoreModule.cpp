@@ -26,8 +26,9 @@ void installXsmpprojectCoreModule(XsmpprojectCoreServices& services) {
 
 std::unique_ptr<XsmpprojectCoreServices> createXsmpprojectServices(
     XsmpSharedCoreServices& sharedServices, std::string languageId) {
-  auto services = cursiv::makeDefaultCoreServices<XsmpprojectCoreServices>(
-      sharedServices, std::move(languageId));
+  auto services = std::make_unique<XsmpprojectCoreServices>(sharedServices);
+  services->languageMetaData.languageId = std::move(languageId);
+  cursiv::installDefaultCoreServices(*services);
   installXsmpprojectCoreModule(*services);
   return services;
 }

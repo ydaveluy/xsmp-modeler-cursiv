@@ -11,14 +11,14 @@ namespace xsmp {
 class XsmpLanguageServer final : public cursiv::DefaultLanguageServer {
  public:
   explicit XsmpLanguageServer(XsmpSharedServices& shared);
-  [[nodiscard]] ::lsp::InitializeResult initialize(
-      const ::lsp::InitializeParams&) override;
+  [[nodiscard]] cursiv::lsp::InitializeResult initialize(
+      const cursiv::lsp::InitializeParams&) override;
 
   void didChangeWatchedFiles(
-      const ::lsp::DidChangeWatchedFilesParams&) override;
+      const cursiv::lsp::DidChangeWatchedFilesParams&) override;
 
   void didChangeWorkspaceFolders(
-      const ::lsp::DidChangeWorkspaceFoldersParams&) override;
+      const cursiv::lsp::DidChangeWorkspaceFoldersParams&) override;
 
  private:
   void registerRequests();

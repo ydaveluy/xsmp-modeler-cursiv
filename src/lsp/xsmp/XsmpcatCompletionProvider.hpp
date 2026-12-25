@@ -16,12 +16,12 @@ class XsmpcatCompletionProvider final
                             const XsmpcatCoreServices& core)
       : DefaultCompletionProvider(lsp), lsp(lsp), core(core) {}
 
-  cursiv::CompletionProviderOptions completionOptions() const override {
-    return {.triggerCharacters = {"=", "@"}, .allCommitCharacters = {}};
+  cursiv::lsp::CompletionOptions completionOptions() const override {
+    return {.triggerCharacters = {{"=", "@"}}};
   }
 
-  ::lsp::CompletionList getCompletion(
-      const cursiv::Document&, const ::lsp::CompletionParams&,
+  cursiv::lsp::CompletionList getCompletion(
+      const cursiv::Document&, const cursiv::lsp::CompletionParams&,
       const cursiv::CancellationToken&) const override;
 
  protected:
@@ -38,8 +38,8 @@ class XsmpcatCompletionProvider final
                      const cursiv::NextFeature&,
                      cursiv::CompletionAcceptor) const override;
 
-  [[nodiscard]] std::vector<::lsp::CompletionItem> deduplicateItems(
-      std::vector<::lsp::CompletionItem>) const override;
+  [[nodiscard]] std::vector<cursiv::lsp::CompletionItem> deduplicateItems(
+      std::vector<cursiv::lsp::CompletionItem>) const override;
 
   void completionForKeyword(const cursiv::CompletionContext&,
                             const cursiv::NextFeature&,
@@ -47,7 +47,7 @@ class XsmpcatCompletionProvider final
                             cursiv::CompletionAcceptor) const override;
 
   [[nodiscard]] bool continueCompletion(
-      const std::vector<::lsp::CompletionItem>&) const override {
+      const std::vector<cursiv::lsp::CompletionItem>&) const override {
     return true;
   }
 

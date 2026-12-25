@@ -18,13 +18,12 @@ namespace xsmp {
 class DeploymentCompletionProvider : public cursiv::DefaultCompletionProvider {
  public:
   using DefaultCompletionProvider::DefaultCompletionProvider;
-  ::lsp::CompletionList getCompletion(
-      const cursiv::Document&, const ::lsp::CompletionParams&,
+  cursiv::lsp::CompletionList getCompletion(
+      const cursiv::Document&, const cursiv::lsp::CompletionParams&,
       const cursiv::CancellationToken&) const override;
 
-  cursiv::CompletionProviderOptions completionOptions() const override {
-    return {.triggerCharacters = {"=", ".", "/", ":"},
-            .allCommitCharacters = {}};
+  cursiv::lsp::CompletionOptions completionOptions() const override {
+    return {.triggerCharacters = {{"=", ".", "/", ":"}}};
   }
 
  protected:
@@ -65,7 +64,7 @@ class DeploymentCompletionProvider : public cursiv::DefaultCompletionProvider {
                             std::string_view keyword, Accept) const override;
 
   [[nodiscard]] bool continueCompletion(
-      const std::vector<::lsp::CompletionItem>&) const override {
+      const std::vector<cursiv::lsp::CompletionItem>&) const override {
     return true;
   }
 

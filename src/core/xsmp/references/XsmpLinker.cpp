@@ -2,13 +2,13 @@
 
 namespace xsmp {
 
-cursiv::LinkingError XsmpLinker::createLinkingError(
-    const cursiv::ReferenceInfo& reference, cursiv::LinkingErrorKind why,
-    const cursiv::AstNodeDescription* targetDescription) const {
+std::string XsmpLinker::buildErrorMessage(
+    const cursiv::ReferenceInfo& reference,
+    cursiv::LinkingErrorKind why) const {
   // A name found nowhere is reported without the kind its site accepts.
   auto plain = reference;
   plain.narrow = nullptr;
-  return DefaultLinker::createLinkingError(plain, why, targetDescription);
+  return DefaultLinker::buildErrorMessage(plain, why);
 }
 
 }  // namespace xsmp

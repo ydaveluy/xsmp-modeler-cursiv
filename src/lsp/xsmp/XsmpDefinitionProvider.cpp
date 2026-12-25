@@ -3,7 +3,7 @@
 #include <cursiv/references/References.hpp>
 #include <cursiv/services/SharedCoreServices.hpp>
 #include <cursiv/syntax-tree/CstUtils.hpp>
-#include <cursiv/text/LspPosition.hpp>
+#include <cursiv/text/Position.hpp>
 #include <cursiv/workspace/Documents.hpp>
 #include <span>
 #include <tuple>
@@ -121,30 +121,36 @@ const Type* typeOf(const Node* node) {
   return nullptr;
 }
 
-// A link from `begin`..`end` in `source` to the name of `target`. Nothing for a
-// target with no name in a parsed document.
-std::optional<::lsp::LocationLink> location(const Node& target,
-                                            const cursiv::Document& source,
-                                            cursiv::TextOffset begin,
-                                            cursiv::TextOffset end) {
-  const auto* home = target.getDocument();
-  if (!home || !home->language || target.cstNodeId == cursiv::kNoNode)
-    return std::nullopt;
-  const auto name = home->language->nameProvider->getNameNode(target, home);
-  if (!name) return std::nullopt;
-  const auto& node = home->parseResult.cst()[target.cstNodeId];
-  ::lsp::LocationLink link;
-  link.targetUri = ::lsp::Uri::parse(home->uri);
-  link.targetRange =
-      cursiv::toLsp(home->textDocument().rangeAt(node.begin, node.end));
-  link.targetSelectionRange =
-      cursiv::toLsp(home->textDocument().rangeAt(name.begin(), name.end()));
-  link.originSelectionRange =
-      cursiv::toLsp(source.textDocument().rangeAt(begin, end));
+// `targetLink` from `begin`..`end` in `source`.
+std::optional<cursiv::lsp::LocationLink> linkFrom(
+    const cursiv::Document& source, cursiv::TextOffset begin,
+    cursiv::TextOffset end, const Node& target,
+    const cursiv::CancellationToken& token) {
+  auto link = targetLink(target, token);
+  if (link)
+    link->originSelectionRange =
+        source.textDocument().rangeAt(begin, end, token);
   return link;
 }
 
 }  // namespace
+
+std::optional<cursiv::lsp::LocationLink> targetLink(
+    const cursiv::AstNode& target, const cursiv::CancellationToken& token) {
+  const auto* home = target.getDocument();
+  if (!home || !home->language || target.cstNodeId == cursiv::kNoNode)
+    return std::nullopt;
+  const auto name =
+      home->language->nameProvider->getNameNode(target, home, token);
+  if (!name) return std::nullopt;
+  const auto& node = home->parseResult.cst()[target.cstNodeId];
+  cursiv::lsp::LocationLink link;
+  link.targetUri = home->uri;
+  link.targetRange = home->textDocument().rangeAt(node.begin, node.end, token);
+  link.targetSelectionRange =
+      home->textDocument().rangeAt(name.begin(), name.end(), token);
+  return link;
+}
 
 cursiv::Declaration XsmpDeploymentReferences::findDeclarations(
     const cursiv::Document& document, cursiv::TextOffset offset,
@@ -224,8 +230,7 @@ XsmpDeploymentReferences::findReferences(
                                 .sourceBegin = begin,
                                 .sourceEnd = end,
                                 .targetDocumentId = home->id,
-                                .targetSymbolId = target->cstNodeId,
-                                .local = document->id == home->id});
+                                .targetSymbolId = target->cstNodeId});
               return false;
             });
       }
@@ -242,13 +247,11 @@ XsmpDeploymentReferences::findReferences(
   return rows;
 }
 
-std::optional<std::vector<::lsp::LocationLink>>
-XsmpDefinitionProvider::getDefinition(
-    const cursiv::Document& document, ::lsp::Position position,
+std::vector<cursiv::lsp::LocationLink> XsmpDefinitionProvider::getDefinition(
+    const cursiv::Document& document, cursiv::Position position,
     const cursiv::CancellationToken& token) const {
   cursiv::throwIfCancelled(token);
-  const auto offset =
-      document.textDocument().offsetAt(cursiv::fromLsp(position));
+  const auto offset = document.textDocument().offsetAt(position, token);
   const auto& cst = document.parseResult.cst();
   const Node* cursorOwner = nullptr;
   // From the first leaf that ends at or after the caret.
@@ -259,7 +262,7 @@ XsmpDefinitionProvider::getDefinition(
     if (leaf.hidden || leaf.recovered) continue;
     cursorOwner = cursiv::ownerOfLeaf(cst, leaf.id);
     // The `{name}` placeholder at the caret, if it leads somewhere.
-    std::optional<::lsp::LocationLink> link;
+    std::optional<cursiv::lsp::LocationLink> link;
     if (visitPlaceholders(
             cst.text(leaf.id), leaf.begin,
             [&](std::string_view name, cursiv::TextOffset begin,
@@ -267,10 +270,10 @@ XsmpDefinitionProvider::getDefinition(
               if (offset + 1 < begin || offset > end + 1) return false;
               const auto* target = findParameter(cursorOwner, name);
               if (target)
-                link = location(*target, document, begin - 1, end + 1);
+                link = linkFrom(document, begin - 1, end + 1, *target, token);
               return link.has_value();
             }))
-      return std::vector<::lsp::LocationLink>{*link};
+      return {*link};
   }
 
   const auto* owner = cursorOwner ? cursorOwner : cursiv::ownerAt(cst, offset);
@@ -278,10 +281,10 @@ XsmpDefinitionProvider::getDefinition(
   // An `unsafe` name is not checked, so it leads nowhere.
   if (const auto* segment = cursiv::ast_cast<ConcretePathNamedSegment>(owner);
       segment && segment->unsafe)
-    return std::nullopt;
+    return {};
   if (const auto* reference = cursiv::ast_cast<LocalNamedReference>(owner);
       reference && reference->unsafe)
-    return std::nullopt;
+    return {};
 
   // Neither does a container crossed by a configuration or an include path.
   if (const auto* path = cursiv::containerOfType<Path>(owner)) {
@@ -292,36 +295,35 @@ XsmpDefinitionProvider::getDefinition(
         || (usage && usage->path == path))
       if (const auto* segment = cursiv::ast_cast<PathSegment>(owner);
           segment && cursiv::ast_cast<Container>(resolveSegment(segment)))
-        return std::nullopt;
+        return {};
   }
 
   if (const auto* segment = cursiv::ast_cast<PatternPathNamedSegment>(owner))
     if (const auto* target = resolveSegment(segment)) {
       const auto& span = cst[segment->cstNodeId];
-      if (auto link = location(*target, document, span.begin, span.end))
-        return std::vector<::lsp::LocationLink>{*link};
+      if (auto link = linkFrom(document, span.begin, span.end, *target, token))
+        return {*link};
     }
 
   return DefaultDefinitionProvider::getDefinition(document, position, token);
 }
 
-std::optional<std::vector<::lsp::LocationLink>>
+std::vector<cursiv::lsp::LocationLink>
 XsmpcatTypeDefinitionProvider::getTypeDefinition(
-    const cursiv::Document& document, ::lsp::Position position,
+    const cursiv::Document& document, cursiv::Position position,
     const cursiv::CancellationToken& token) const {
   const auto found = services.references->findDeclarations(
-      document, document.textDocument().offsetAt(cursiv::fromLsp(position)),
-      token);
+      document, document.textDocument().offsetAt(position, token), token);
 
-  std::vector<::lsp::LocationLink> result;
+  std::vector<cursiv::lsp::LocationLink> result;
   for (const auto* target : found.targets) {
     cursiv::throwIfCancelled(token);
     const auto* type = typeOf(target);
     if (!type) continue;
-    if (auto link = location(*type, document, found.span.begin, found.span.end))
+    if (auto link =
+            linkFrom(document, found.span.begin, found.span.end, *type, token))
       result.push_back(*link);
   }
-  if (result.empty()) return std::nullopt;
   return result;
 }
 

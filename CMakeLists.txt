@@ -25,6 +25,7 @@ FetchContent_Declare(pugixml
     GIT_REPOSITORY https://github.com/zeux/pugixml.git
     GIT_TAG        ee86beb30e4973f5feffe3ce63bfa4fbadf72f38)
 FetchContent_MakeAvailable(pugixml)
+target_link_libraries(pugixml-static PRIVATE $<TARGET_NAME_IF_EXISTS:cursivWasi>)
 
 include(cmake/XsmpExtension.cmake)
 

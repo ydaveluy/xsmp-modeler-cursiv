@@ -17,8 +17,9 @@ class XsmpprojectCompletionProvider final
     : public cursiv::DefaultCompletionProvider {
  public:
   using DefaultCompletionProvider::DefaultCompletionProvider;
-  ::lsp::CompletionList getCompletion(
-      const cursiv::Document& document, const ::lsp::CompletionParams& params,
+  cursiv::lsp::CompletionList getCompletion(
+      const cursiv::Document& document,
+      const cursiv::lsp::CompletionParams& params,
       const cursiv::CancellationToken& token) const override;
 
  protected:
@@ -40,7 +41,7 @@ class XsmpprojectCompletionProvider final
       const Context&) const override;
 
   [[nodiscard]] bool continueCompletion(
-      const std::vector<::lsp::CompletionItem>&) const override {
+      const std::vector<cursiv::lsp::CompletionItem>&) const override {
     return true;
   }
 

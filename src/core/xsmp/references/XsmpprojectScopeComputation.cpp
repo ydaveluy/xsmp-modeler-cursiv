@@ -1,4 +1,4 @@
-#include <cursiv/workspace/AstNodeDescriptionProvider.hpp>
+#include <cursiv/workspace/AstNodeDescription.hpp>
 #include <cursiv/workspace/Document.hpp>
 #include <xsmp/SharedCoreServices.hpp>
 #include <xsmp/ast.hpp>
@@ -21,11 +21,8 @@ XsmpprojectScopeComputation::collectExportedSymbols(
       && (cursiv::ast_cast<Profile>(named) || cursiv::ast_cast<Tool>(named))) {
     for (const auto& [alias, canonical] : shared->contributionAliases) {
       if (canonical != named->name) continue;
-      if (auto description =
-              services.astNodeDescriptionProvider->createDescription(
-                  *document.parseResult.value, document.keepText(alias),
-                  &document))
-        exported.push_back(*description);
+      exported.push_back(cursiv::describe(
+          *document.parseResult.value, document.keepText(alias), document.id));
     }
   }
   return exported;

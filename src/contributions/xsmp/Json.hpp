@@ -1,7 +1,5 @@
 #pragma once
 
-#include <lsp/json/json.h>
-
 #include <algorithm>
 #include <cctype>
 #include <cursiv/utils/JsonValue.hpp>
@@ -16,29 +14,9 @@
 
 namespace xsmp {
 
-using Json = ::lsp::json::Value;
-using JsonObject = ::lsp::json::Object;
-using JsonArray = ::lsp::json::Array;
-
-inline cursiv::JsonValue toCoreJson(const Json& value) {
-  if (value.isBoolean()) return value.boolean();
-  if (value.isInteger()) return static_cast<std::int64_t>(value.integer());
-  if (value.isDecimal()) return value.decimal();
-  if (value.isString()) return value.string();
-  if (value.isArray()) {
-    cursiv::JsonValue::Array result;
-    for (const auto& element : value.array())
-      result.push_back(toCoreJson(element));
-    return result;
-  }
-  if (value.isObject()) {
-    cursiv::JsonValue::Object result;
-    for (const auto& [key, element] : value.object())
-      result.emplace(key, toCoreJson(element));
-    return result;
-  }
-  return nullptr;
-}
+using Json = cursiv::JsonValue;
+using JsonObject = cursiv::JsonValue::Object;
+using JsonArray = cursiv::JsonValue::Array;
 
 // Both give `fallback` when the key is missing or holds another type.
 inline std::string stringAt(const JsonObject& object, std::string_view key,

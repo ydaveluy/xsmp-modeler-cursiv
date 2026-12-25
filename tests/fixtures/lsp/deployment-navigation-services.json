@@ -1234,7 +1234,9 @@
             ]
           }
         ],
-        "textDocument/rename": null
+        "textDocument/rename": {
+          "error": -32803
+        }
       }
     },
     {

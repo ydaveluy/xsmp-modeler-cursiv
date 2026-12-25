@@ -1,3 +1,5 @@
+#include <cursiv/text/TextEdit.hpp>
+#include <cursiv/utils/JsonValue.hpp>
 #include <xsmp/Builtins.hpp>
 #include <xsmp/Json.hpp>
 #include <xsmp/ast.hpp>
@@ -77,33 +79,27 @@ xsmp::TestWorkspace workspace() {
   return world;
 }
 
-::lsp::CompletionList completion(xsmp::TestWorkspace& world,
-                                 std::string_view id, std::string text) {
-  ::lsp::CompletionList list;
-  (void)cursiv::test::expectCompletion(
+cursiv::lsp::CompletionList completion(xsmp::TestWorkspace& world,
+                                       std::string_view id, std::string text) {
+  cursiv::lsp::CompletionList list;
+  cursiv::test::expectCompletion(
       world.language(id),
       cursiv::test::ExpectedCompletionCallback{
           .text = std::move(text),
           .assertion =
-              [&](const ::lsp::CompletionList& answer) { list = answer; },
+              [&](const cursiv::lsp::CompletionList& answer) { list = answer; },
           .parseOptions = xsmp::documentAt("file:///completion/smdl/test."
-                                           + std::string(id)),
-          .disposeAfterCheck = true});
+                                           + std::string(id))});
   return list;
 }
 
-bool has(const ::lsp::CompletionList& list, std::string_view label) {
-  return std::ranges::any_of(
-      list.items, [&](const auto& item) { return item.label == label; });
-}
-
-std::string insertion(const ::lsp::CompletionList& list,
+std::string insertion(const cursiv::lsp::CompletionList& list,
                       std::string_view label) {
   // An enriched snippet is preferred to a plain reference with the same label
   // (notably schedule tasks).
   for (const auto& item : list.items)
     if (item.label == label
-        && item.insertTextFormat == ::lsp::InsertTextFormat::Snippet)
+        && item.insertTextFormat == cursiv::lsp::InsertTextFormat::Snippet)
       return xsmp::completionText(item);
   for (auto& item : list.items)
     if (item.label == label) return xsmp::completionText(item);
@@ -138,9 +134,9 @@ TEST(DeploymentCompletionProvider, ValuesDoNotDependOnTheLayout) {
         "configuration Demo\n/Root: demo.Root\n{\n flag = // why\n <|>\n}\n"}) {
     SCOPED_TRACE(text);
     const auto values = completion(world, "xsmpcfg", text);
-    EXPECT_TRUE(has(values, "false"));
-    EXPECT_TRUE(has(values, "true"));
-    EXPECT_FALSE(has(values, "Component Configuration"));
+    EXPECT_TRUE(cursiv::test::offers(values, "false"));
+    EXPECT_TRUE(cursiv::test::offers(values, "true"));
+    EXPECT_FALSE(cursiv::test::offers(values, "Component Configuration"));
   }
 }
 
@@ -150,24 +146,24 @@ TEST(DeploymentCompletionProvider,
   const auto members =
       completion(world, "xsmpcfg",
                  "configuration Demo\n/Root: demo.Root\n{\n state.<|>\n}\n");
-  EXPECT_TRUE(has(members, "enabled"));
-  EXPECT_TRUE(has(members, "count"));
-  EXPECT_FALSE(has(members, "flag"));
-  EXPECT_TRUE(
-      has(completion(world, "xsmpcfg", "configuration Demo\n/Root: <|>"),
-          "demo.Root"));
-  EXPECT_TRUE(
-      has(completion(world, "xsmpsed", "schedule Demo\ntask Main on <|>"),
-          "demo.Root"));
+  EXPECT_TRUE(cursiv::test::offers(members, "enabled"));
+  EXPECT_TRUE(cursiv::test::offers(members, "count"));
+  EXPECT_FALSE(cursiv::test::offers(members, "flag"));
+  EXPECT_TRUE(cursiv::test::offers(
+      completion(world, "xsmpcfg", "configuration Demo\n/Root: <|>"),
+      "demo.Root"));
+  EXPECT_TRUE(cursiv::test::offers(
+      completion(world, "xsmpsed", "schedule Demo\ntask Main on <|>"),
+      "demo.Root"));
   const auto output = completion(
       world, "xsmplnk", "link Demo for DemoAsm\n/\n{\n field link <|>\n}\n");
-  EXPECT_TRUE(has(output, "outValue"));
-  EXPECT_FALSE(has(output, "inValue"));
+  EXPECT_TRUE(cursiv::test::offers(output, "outValue"));
+  EXPECT_FALSE(cursiv::test::offers(output, "inValue"));
   const auto input = completion(
       world, "xsmplnk",
       "link Demo for DemoAsm\n/\n{\n field link outValue -> <|>\n}\n");
-  EXPECT_TRUE(has(input, "inValue"));
-  EXPECT_FALSE(has(input, "outValue"));
+  EXPECT_TRUE(cursiv::test::offers(input, "inValue"));
+  EXPECT_FALSE(cursiv::test::offers(input, "outValue"));
 }
 
 TEST(DeploymentCompletionProvider, ValueOfAPathWithSeveralSegments) {
@@ -175,9 +171,9 @@ TEST(DeploymentCompletionProvider, ValueOfAPathWithSeveralSegments) {
   const auto values = completion(
       world, "xsmpcfg",
       "configuration Demo\n/Root: demo.Root\n{\n state.enabled = <|>\n}\n");
-  EXPECT_TRUE(has(values, "false"));
-  EXPECT_TRUE(has(values, "true"));
-  EXPECT_FALSE(has(values, "demo.Mode.Safe"));
+  EXPECT_TRUE(cursiv::test::offers(values, "false"));
+  EXPECT_TRUE(cursiv::test::offers(values, "true"));
+  EXPECT_FALSE(cursiv::test::offers(values, "demo.Mode.Safe"));
 }
 
 TEST(DeploymentCompletionProvider, RootSnippetsReplaceBareKeywords) {
@@ -189,8 +185,8 @@ TEST(DeploymentCompletionProvider, RootSnippetsReplaceBareKeywords) {
             {"xsmplnk", "Link Base", "link"},
             {"xsmpsed", "Schedule", "schedule"}}}) {
     const auto list = completion(world, id, "<|>");
-    EXPECT_TRUE(has(list, label)) << id;
-    EXPECT_FALSE(has(list, keyword)) << id;
+    EXPECT_TRUE(cursiv::test::offers(list, label)) << id;
+    EXPECT_FALSE(cursiv::test::offers(list, keyword)) << id;
   }
 }
 
@@ -206,7 +202,7 @@ TEST(DeploymentCompletionProvider,
     const auto list = completion(
         world, id,
         "// An example of a " + std::string(keyword) + " document.\n<|>");
-    EXPECT_TRUE(has(list, label)) << id;
+    EXPECT_TRUE(cursiv::test::offers(list, label)) << id;
     EXPECT_EQ(insertion(list, label),
               std::string(keyword) + " ${1:Name}"
                   + (id == "xsmplnk" ? " for ${2|DemoAsm|}" : "") + "\n$0")
@@ -240,7 +236,7 @@ TEST(DeploymentCompletionProvider, SnippetDetailsAndPriorities) {
         list.items, [&](const auto& value) { return value.label == label; });
     ASSERT_NE(item, list.items.end()) << label;
     EXPECT_EQ(item->detail, detail);
-    EXPECT_EQ(item->kind, ::lsp::CompletionItemKind::Snippet);
+    EXPECT_EQ(item->kind, cursiv::lsp::CompletionItemKind::Snippet);
     EXPECT_EQ(item->sortText, "3000_" + std::string(label));
   };
   expect(completion(world, "xsmplnk", "link Demo\n<|>"),
@@ -265,8 +261,8 @@ TEST(DeploymentCompletionProvider,
   const auto flag = std::ranges::find_if(
       fields.items, [](const auto& value) { return value.label == "flag"; });
   ASSERT_NE(flag, fields.items.end());
-  EXPECT_EQ(flag->kind, ::lsp::CompletionItemKind::Value);
-  EXPECT_EQ(flag->insertTextFormat, ::lsp::InsertTextFormat::Snippet);
+  EXPECT_EQ(flag->kind, cursiv::lsp::CompletionItemKind::Value);
+  EXPECT_EQ(flag->insertTextFormat, cursiv::lsp::InsertTextFormat::Snippet);
   EXPECT_EQ(flag->detail, "Configurable field of Root.");
   EXPECT_EQ(flag->sortText, "2000_flag");
   EXPECT_EQ(flag->filterText, "flag");
@@ -277,7 +273,7 @@ TEST(DeploymentCompletionProvider,
   const auto boolean = std::ranges::find_if(
       values.items, [](const auto& value) { return value.label == "false"; });
   ASSERT_NE(boolean, values.items.end());
-  EXPECT_EQ(boolean->kind, ::lsp::CompletionItemKind::Value);
+  EXPECT_EQ(boolean->kind, cursiv::lsp::CompletionItemKind::Value);
   EXPECT_FALSE(boolean->insertTextFormat);
   EXPECT_EQ(boolean->detail, "Boolean value for Smp.Bool.");
   EXPECT_EQ(boolean->sortText, "2000_false");
@@ -323,82 +319,83 @@ TEST(DeploymentCompletionProvider,
 TEST(DeploymentCompletionProvider, ConfigurationSnippetsFieldsAndTypedValues) {
   auto world = workspace();
   auto root = completion(world, "xsmpcfg", "configuration Demo\n<|>");
-  EXPECT_TRUE(has(root, "Root Component Configuration"));
-  EXPECT_TRUE(has(root, "Include Configuration"));
+  EXPECT_TRUE(cursiv::test::offers(root, "Root Component Configuration"));
+  EXPECT_TRUE(cursiv::test::offers(root, "Include Configuration"));
   auto fields = completion(
       world, "xsmpcfg", "configuration Demo\n/Root: demo.Root\n{\n <|>\n}\n");
-  EXPECT_TRUE(has(fields, "Component Configuration"));
-  EXPECT_FALSE(has(fields, "Root Component Configuration"));
-  EXPECT_TRUE(has(fields, "flag"));
+  EXPECT_TRUE(cursiv::test::offers(fields, "Component Configuration"));
+  EXPECT_FALSE(cursiv::test::offers(fields, "Root Component Configuration"));
+  EXPECT_TRUE(cursiv::test::offers(fields, "flag"));
   EXPECT_NE(insertion(fields, "flag").find("flag = "), std::string::npos);
   EXPECT_NE(insertion(fields, "flags").find("[false, false]"),
             std::string::npos);
   auto values =
       completion(world, "xsmpcfg",
                  "configuration Demo\n/Root: demo.Root\n{\n flag = <|>\n}\n");
-  EXPECT_TRUE(has(values, "false"));
-  EXPECT_TRUE(has(values, "true"));
+  EXPECT_TRUE(cursiv::test::offers(values, "false"));
+  EXPECT_TRUE(cursiv::test::offers(values, "true"));
   auto structure = completion(
       world, "xsmpcfg",
       "configuration Demo\n/Root: demo.Root\n{\n state = {\n <|>\n}\n}\n");
-  EXPECT_TRUE(has(structure, "count"));
+  EXPECT_TRUE(cursiv::test::offers(structure, "count"));
   EXPECT_NE(insertion(structure, "count").find("count = "), std::string::npos);
   auto number = completion(world, "xsmpcfg",
                            "configuration Demo\n/Root: demo.Root\n{\n state = "
                            "{\n count = <|>\n}\n}\n");
-  EXPECT_TRUE(has(number, "Default Value"));
-  EXPECT_FALSE(has(number, "false"));
-  EXPECT_FALSE(has(number, "true"));
+  EXPECT_TRUE(cursiv::test::offers(number, "Default Value"));
+  EXPECT_FALSE(cursiv::test::offers(number, "false"));
+  EXPECT_FALSE(cursiv::test::offers(number, "true"));
 }
 
 TEST(DeploymentCompletionProvider, AssemblySubModelsAndInvocationEnrichment) {
   auto world = workspace();
   auto list = completion(world, "xsmpasb",
                          "assembly Demo\nRoot: demo.Root\n{\n <|>\n}\n");
-  EXPECT_TRUE(has(list, "Sub Model Instance"));
-  EXPECT_TRUE(has(list, "Field Link"));
-  EXPECT_TRUE(has(list, "Interface Link"));
-  EXPECT_TRUE(has(list, "child += Child"));
-  EXPECT_FALSE(has(list, "field link outValue -> Child.inValue"));
+  EXPECT_TRUE(cursiv::test::offers(list, "Sub Model Instance"));
+  EXPECT_TRUE(cursiv::test::offers(list, "Field Link"));
+  EXPECT_TRUE(cursiv::test::offers(list, "Interface Link"));
+  EXPECT_TRUE(cursiv::test::offers(list, "child += Child"));
+  EXPECT_FALSE(
+      cursiv::test::offers(list, "field link outValue -> Child.inValue"));
   auto prefixed = completion(world, "xsmpasb",
                              "assembly Demo\nRoot: demo.Root\n{\n ch<|>\n}\n");
-  EXPECT_TRUE(has(prefixed, "child += Child"));
+  EXPECT_TRUE(cursiv::test::offers(prefixed, "child += Child"));
   auto call = completion(
       world, "xsmpasb",
       "assembly Demo\nRoot: demo.Root {}\nconfigure /Root\n{\n call <|>\n}\n");
   EXPECT_NE(insertion(call, "apply").find("apply("), std::string::npos);
   auto types = completion(world, "xsmpasb", "assembly Demo\nRoot: <|>\n{ }\n");
-  EXPECT_TRUE(has(types, "demo.Root"));
-  EXPECT_FALSE(has(types, "DemoAsm"));
+  EXPECT_TRUE(cursiv::test::offers(types, "demo.Root"));
+  EXPECT_FALSE(cursiv::test::offers(types, "DemoAsm"));
 }
 
 TEST(DeploymentCompletionProvider, LinkBaseAnchorsAndRelativeMemberPaths) {
   auto world = workspace();
   auto root = completion(world, "xsmplnk", "link Demo for DemoAsm\n<|>");
-  EXPECT_TRUE(has(root, "Root Component Link Base"));
+  EXPECT_TRUE(cursiv::test::offers(root, "Root Component Link Base"));
   auto list =
       completion(world, "xsmplnk", "link Demo for DemoAsm\n/\n{\n <|>\n}\n");
-  EXPECT_TRUE(has(list, "Component Link Base"));
-  EXPECT_FALSE(has(list, "Root Component Link Base"));
-  EXPECT_TRUE(has(list, "Child"));
-  EXPECT_TRUE(has(list, "Field Link"));
+  EXPECT_TRUE(cursiv::test::offers(list, "Component Link Base"));
+  EXPECT_FALSE(cursiv::test::offers(list, "Root Component Link Base"));
+  EXPECT_TRUE(cursiv::test::offers(list, "Child"));
+  EXPECT_TRUE(cursiv::test::offers(list, "Field Link"));
   auto refs = completion(world, "xsmplnk",
                          "link Demo for DemoAsm\n/\n{\n interface link <|> -> "
                          "Child:backLogger\n}\n");
-  EXPECT_TRUE(has(refs, "logger"));
+  EXPECT_TRUE(cursiv::test::offers(refs, "logger"));
   auto back = completion(
       world, "xsmplnk",
       "link Demo for DemoAsm\n/\n{\n interface link logger -> Child:<|>\n}\n");
-  EXPECT_TRUE(has(back, "backLogger"));
+  EXPECT_TRUE(cursiv::test::offers(back, "backLogger"));
 }
 
 TEST(DeploymentCompletionProvider,
      ScheduleEventsCallsValuesAndTemplateTaskArguments) {
   auto world = workspace();
   auto root = completion(world, "xsmpsed", "schedule Demo\n<|>");
-  EXPECT_TRUE(has(root, "Task"));
-  EXPECT_TRUE(has(root, "Event Epoch"));
-  EXPECT_TRUE(has(root, "Event Global Trigger"));
+  EXPECT_TRUE(cursiv::test::offers(root, "Task"));
+  EXPECT_TRUE(cursiv::test::offers(root, "Event Epoch"));
+  EXPECT_TRUE(cursiv::test::offers(root, "Event Global Trigger"));
   auto call =
       completion(world, "xsmpsed",
                  "schedule Demo\ntask Main on demo.Root\n{\n call <|>\n}\n");
@@ -406,8 +403,8 @@ TEST(DeploymentCompletionProvider,
   auto values = completion(
       world, "xsmpsed",
       "schedule Demo\ntask Main on demo.Root\n{\n property mode = <|>\n}\n");
-  EXPECT_TRUE(has(values, "demo.Mode.Nominal"));
-  EXPECT_TRUE(has(values, "demo.Mode.Safe"));
+  EXPECT_TRUE(cursiv::test::offers(values, "demo.Mode.Nominal"));
+  EXPECT_TRUE(cursiv::test::offers(values, "demo.Mode.Safe"));
   auto execute = completion(
       world, "xsmpsed",
       "schedule <Root: string = \"child\", Cycles: int32 = 3> Demo\ntask Main "
@@ -418,10 +415,10 @@ TEST(DeploymentCompletionProvider,
   auto body = completion(world, "xsmpsed",
                          "schedule Demo\ntask Main on demo.Root\n{\n "
                          "<|>\n}\ntask Worker on demo.Child {}\n");
-  EXPECT_TRUE(has(body, "call apply"));
-  EXPECT_TRUE(has(body, "property mode"));
-  EXPECT_TRUE(has(body, "trig step"));
-  EXPECT_TRUE(has(body, "execute Worker"));
+  EXPECT_TRUE(cursiv::test::offers(body, "call apply"));
+  EXPECT_TRUE(cursiv::test::offers(body, "property mode"));
+  EXPECT_TRUE(cursiv::test::offers(body, "trig step"));
+  EXPECT_TRUE(cursiv::test::offers(body, "execute Worker"));
 }
 
 // A string template parameter goes into an execute snippet as written, so the
@@ -526,8 +523,8 @@ TEST(DeploymentCompletionProvider,
   EXPECT_EQ(std::ranges::count(field, ','), 2 * 40);
   EXPECT_TRUE(
       completion(world, "xsmplnk", head + "zzzq<|>\n}\n").items.empty());
-  EXPECT_TRUE(
-      has(completion(world, "xsmplnk", head + "Kid39<|>\n}\n"), "Kid39"));
+  EXPECT_TRUE(cursiv::test::offers(
+      completion(world, "xsmplnk", head + "Kid39<|>\n}\n"), "Kid39"));
 }
 
 TEST(DeploymentCompletionProvider, DefaultValuesStayShort) {
@@ -545,13 +542,14 @@ TEST(DeploymentCompletionProvider, DefaultValuesStayShort) {
     const auto item = std::ranges::find_if(
         list.items, [&](const auto& it) { return it.label == label; });
     ASSERT_NE(item, list.items.end()) << label;
-    EXPECT_LT(std::get<::lsp::TextEdit>(*item->textEdit).newText.size(), 6000u);
+    EXPECT_LT(std::get<cursiv::TextEdit>(*item->textEdit).newText.size(),
+              6000u);
   }
 }
 
 TEST(DeploymentCompletionProvider, AssertionContracts) {
   using namespace xsmp;
-  const auto records = ::lsp::json::parse(
+  const auto records = cursiv::JsonValue::parse(
       readText(std::filesystem::path(XSMP_FIXTURES_DIR)
                / "lsp/deployment-completion-contracts.json"));
   const auto* cases = records.object().find("cases");
@@ -571,19 +569,18 @@ TEST(DeploymentCompletionProvider, AssertionContracts) {
                         uri);
     }
     const auto uri = stringAt(record, "uri");
-    ::lsp::CompletionList list;
+    cursiv::lsp::CompletionList list;
     std::shared_ptr<cursiv::Document> document;
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language(stringAt(record, "language")),
         cursiv::test::ExpectedCompletionCallback{
             .text = stringAt(record, "text"),
             .assertion =
-                [&](const ::lsp::CompletionList& answer) {
+                [&](const cursiv::lsp::CompletionList& answer) {
                   list = answer;
                   document = world.shared().documents->getDocument(uri);
                 },
-            .parseOptions = xsmp::documentAt(uri),
-            .disposeAfterCheck = true});
+            .parseOptions = xsmp::documentAt(uri)});
     ASSERT_TRUE(document);
     for (const auto& requirement : record.find("assertions")->array()) {
       const auto& assertion = requirement.object();
@@ -592,9 +589,9 @@ TEST(DeploymentCompletionProvider, AssertionContracts) {
                  expected = stringAt(assertion, "value");
       SCOPED_TRACE(kind + ": " + label + " / " + expected);
       if (kind == "present")
-        EXPECT_TRUE(has(list, label));
+        EXPECT_TRUE(cursiv::test::offers(list, label));
       else if (kind == "absent")
-        EXPECT_FALSE(has(list, label));
+        EXPECT_FALSE(cursiv::test::offers(list, label));
       else if (kind == "insertContains")
         EXPECT_NE(insertion(list, label).find(expected), std::string::npos);
       else if (kind == "insertNotContains")
@@ -634,8 +631,9 @@ TEST(DeploymentCompletionProvider, CompositeDefaultsFitTheInsertionBudget) {
           field == "small" ? "[0, 0, 0, 0, 0, 0, 0, 0]" : "value";
       EXPECT_EQ(insertion(fields, field), field + " = ${1:" + expected + "}");
       const auto values = completion(world, id, head + field + " = <|>\n}");
-      EXPECT_EQ(has(values, "Default Value"), field == "small");
-      EXPECT_FALSE(has(values, "{...}"));
+      EXPECT_EQ(cursiv::test::offers(values, "Default Value"),
+                field == "small");
+      EXPECT_FALSE(cursiv::test::offers(values, "{...}"));
     }
   }
 }

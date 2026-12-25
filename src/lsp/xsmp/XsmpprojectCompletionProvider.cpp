@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cursiv/parser/Parser.hpp>
+#include <cursiv/text/TextEdit.hpp>
 #include <cursiv/workspace/Document.hpp>
 #include <cursiv/workspace/Documents.hpp>
 #include <optional>
@@ -62,8 +63,8 @@ void writeQuoted(cursiv::CompletionValueItem& item,
   auto quoted = "'" + std::string(name) + "'";
   item.filterText = quoted;
   item.insertText = quoted;
-  item.textEdit = ::lsp::TextEdit{.range = context.replaceRange,
-                                  .newText = std::move(quoted)};
+  item.textEdit = cursiv::TextEdit{.range = context.replaceRange,
+                                   .newText = std::move(quoted)};
 }
 
 }  // namespace
@@ -115,8 +116,9 @@ std::set<std::string> XsmpprojectCompletionProvider::used(
   return ids;
 }
 
-::lsp::CompletionList XsmpprojectCompletionProvider::getCompletion(
-    const cursiv::Document& document, const ::lsp::CompletionParams& params,
+cursiv::lsp::CompletionList XsmpprojectCompletionProvider::getCompletion(
+    const cursiv::Document& document,
+    const cursiv::lsp::CompletionParams& params,
     const cursiv::CancellationToken& token) const {
   auto list = DefaultCompletionProvider::getCompletion(document, params, token);
   std::ranges::stable_sort(list.items, {}, [](const auto& i) {
@@ -146,7 +148,7 @@ void XsmpprojectCompletionProvider::offerStandards(const Context& context,
   for (const auto standard : kSmpStandards) {
     cursiv::CompletionValueItem item;
     item.label = std::string(standard);
-    item.kind = ::lsp::CompletionItemKind::Value;
+    item.kind = cursiv::lsp::CompletionItemKind::Value;
     item.detail = "SMP standard revision.";
     item.sortText = "2000_" + item.label;
     writeQuoted(item, context, standard);
@@ -166,20 +168,20 @@ void XsmpprojectCompletionProvider::completeStatement(const Context& context,
     item.label = label;
     item.filterText = label;
     item.detail = std::move(detail);
-    item.kind = ::lsp::CompletionItemKind::Snippet;
-    item.insertTextFormat = ::lsp::InsertTextFormat::Snippet;
+    item.kind = cursiv::lsp::CompletionItemKind::Snippet;
+    item.insertTextFormat = cursiv::lsp::InsertTextFormat::Snippet;
     if (content.empty()) content = label;
     if (label == "Source") item.insertText = content;
     item.textEdit = buildCompletionTextEdit(context, std::move(content));
     item.sortText = std::string(label == "Source" ? "3000_" : "2500_") + label;
     if (node)
       if (const auto description = docDescription(*node))
-        item.documentation = ::lsp::MarkupContent{
-            .kind = ::lsp::MarkupKind::Markdown, .value = *description};
+        item.documentation = cursiv::lsp::MarkupContent{
+            .kind = cursiv::lsp::MarkupKind::Markdown, .value = *description};
     if (!documentation.empty())
       item.documentation =
-          ::lsp::MarkupContent{.kind = ::lsp::MarkupKind::Markdown,
-                               .value = std::move(documentation)};
+          cursiv::lsp::MarkupContent{.kind = cursiv::lsp::MarkupKind::Markdown,
+                                     .value = std::move(documentation)};
     (void)accept(context, std::move(item));
   };
 
@@ -282,14 +284,14 @@ void XsmpprojectCompletionProvider::completionForKeyword(
   const auto label = kind.empty() ? std::string(keyword) : capitalized(keyword);
   cursiv::CompletionValueItem item;
   item.label = label;
-  item.kind = ::lsp::CompletionItemKind::Snippet;
+  item.kind = cursiv::lsp::CompletionItemKind::Snippet;
   item.detail =
       capitalized(keyword)
       + (kind.empty() ? (keyword == "project" ? " Definition" : " Reference")
                       : " Definition");
   item.filterText = label;
   item.sortText = "3000_" + label;
-  item.insertTextFormat = ::lsp::InsertTextFormat::Snippet;
+  item.insertTextFormat = cursiv::lsp::InsertTextFormat::Snippet;
   item.insertText =
       keyword == "project"
           ? std::string("project '${1:MissionDemo}'\nsource '${2:smdl}'\n$0")

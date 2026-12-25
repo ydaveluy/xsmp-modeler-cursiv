@@ -71,21 +71,23 @@
     },
     {
       "name": "wasi-release",
-      "generator": "Ninja",
+      "inherits": "gcc-release",
       "binaryDir": "${sourceDir}/build-wasi",
-      "toolchainFile": "${sourceDir}/cmake/wasi.cmake",
+      "environment": {
+        "CC": "wasm32-wasip1-threads-clang",
+        "LDFLAGS": "",
+        "PATH": "$penv{PATH}${pathListSep}$penv{WASI_SDK}/bin${pathListSep}$penv{HOME}/wasi-sdk/bin${pathListSep}$penv{USERPROFILE}/wasi-sdk/bin"
+      },
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "CURSIV_WASI_THREADS": "ON"
+        "CMAKE_SYSTEM_NAME": "WASI",
+        "CMAKE_CXX_COMPILER": "wasm32-wasip1-threads-clang++"
       }
     },
     {
       "name": "wasi-debug",
       "inherits": "wasi-release",
       "binaryDir": "${sourceDir}/build-wasi-debug",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
-      }
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug"}
     }
   ],
   "buildPresets": [

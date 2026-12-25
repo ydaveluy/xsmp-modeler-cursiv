@@ -1124,12 +1124,6 @@ std::string valueText(const SolverValue& value) {
              : std::to_string(value.integral);
 }
 
-// A bound may stand in another document than what is checked against it.
-std::string_view uriOf(const cursiv::AstNode& node) {
-  const auto* document = node.getDocument();
-  return document ? std::string_view(document->uri) : std::string_view{};
-}
-
 std::string conversionError(const SolverValue& value, PTK kind,
                             const std::string& target) {
   if (value.type == PTK::String8 && kind == PTK::DateTime)
@@ -1189,8 +1183,7 @@ void checkTypeBounds(const SolverValue& value, const Type& type,
       accept
           .error(node, "Integral value shall be greater than or equal to "
                            + text + ".")
-          .relatedInformation(*integer->minimum, text,
-                              uriOf(*integer->minimum));
+          .relatedInformation(*integer->minimum, text);
     }
     if (const auto max = convertedBound(integer->maximum);
         max && trueValue(value) > trueValue(*max)) {
@@ -1198,8 +1191,7 @@ void checkTypeBounds(const SolverValue& value, const Type& type,
       accept
           .error(node,
                  "Integral value shall be less than or equal to " + text + ".")
-          .relatedInformation(*integer->maximum, text,
-                              uriOf(*integer->maximum));
+          .relatedInformation(*integer->maximum, text);
     }
   } else if (const auto* floating = cursiv::ast_cast<const Float>(&type)) {
     const auto minExclusive =
@@ -1215,8 +1207,7 @@ void checkTypeBounds(const SolverValue& value, const Type& type,
           .error(node, "Float value shall be greater than "
                            + std::string(minExclusive ? "" : "or equal to ")
                            + text + ".")
-          .relatedInformation(*floating->minimum, text,
-                              uriOf(*floating->minimum));
+          .relatedInformation(*floating->minimum, text);
     }
     if (const auto max = convertedBound(floating->maximum);
         max
@@ -1227,8 +1218,7 @@ void checkTypeBounds(const SolverValue& value, const Type& type,
           .error(node, "Float value shall be less than "
                            + std::string(maxExclusive ? "" : "or equal to ")
                            + text + ".")
-          .relatedInformation(*floating->maximum, text,
-                              uriOf(*floating->maximum));
+          .relatedInformation(*floating->maximum, text);
     }
   } else if (const auto* string = cursiv::ast_cast<const String>(&type)) {
     const auto rawLength = evalValue(string->length, ctx, nullptr);
@@ -1238,7 +1228,7 @@ void checkTypeBounds(const SolverValue& value, const Type& type,
       accept
           .error(node,
                  "The string length exceeds the allowed length for its type.")
-          .relatedInformation(type, valueText(*length), uriOf(type));
+          .relatedInformation(type, valueText(*length));
   }
 }
 

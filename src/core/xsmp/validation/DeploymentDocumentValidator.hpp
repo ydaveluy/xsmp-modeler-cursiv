@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <xsmp/validation/XsmpDocumentValidator.hpp>
 
 namespace xsmp {
@@ -12,9 +13,9 @@ class DeploymentDocumentValidator final : public XsmpDocumentValidator {
   using XsmpDocumentValidator::XsmpDocumentValidator;
 
  protected:
-  void processLinkingErrors(
-      const cursiv::Document& document, std::vector<cursiv::Diagnostic>& out,
-      const cursiv::CancellationToken& token) const override;
+  std::optional<cursiv::Diagnostic> linkingDiagnostic(
+      const cursiv::ReferenceInfo& site, cursiv::LinkingErrorKind why,
+      cursiv::TextRange range) const override;
 };
 
 }  // namespace xsmp

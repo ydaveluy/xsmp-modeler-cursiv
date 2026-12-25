@@ -375,7 +375,7 @@ std::unique_ptr<xsmp::XsmpSharedCoreServices> createServices(
   for (const auto& extension : options.extensions) {
     const auto report = registry.registerPackage(*shared, extension);
     std::string failures;
-    for (const auto& item : report.object().get("failures").array()) {
+    for (const auto& item : report.object().at("failures").array()) {
       const auto& failure = item.object();
       const auto name = xsmp::stringAt(failure, "extensionId");
       failures += "\n  " + (name.empty() ? extension : name) + " ("
@@ -759,11 +759,11 @@ int newProject(const Options& options) {
       value = found->second;
     else if (type == "choice"
              && (!definition.find("choices")
-                 || definition.get("choices").array().empty())) {
+                 || definition.at("choices").array().empty())) {
       if (!definition.find("defaultValue"))
         throw cursiv::UsageError("Missing required setting '" + key
                                  + "'. Pass --set or use interactive mode.");
-      value = definition.get("defaultValue");
+      value = definition.at("defaultValue");
       fromDefault = true;
     } else if (interactive) {
       std::string fallback;
@@ -813,11 +813,11 @@ int newProject(const Options& options) {
       auto found = false;
       if (const auto* choices = definition.find("choices"))
         for (const auto& choice : choices->array())
-          if (choice.object().get("value") == value) found = true;
+          if (choice.object().at("value") == value) found = true;
       if (!found)
         throw cursiv::UsageError("Invalid choice for setting '" + key + "'.");
     }
-    values.insert(key, std::move(value));
+    values[key] = std::move(value);
   }
 
   ScaffoldContext context;

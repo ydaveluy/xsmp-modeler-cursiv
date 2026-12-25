@@ -41,16 +41,17 @@ TEST(XsmpDocumentValidator, DiagnosticDataOfMissingUuidAndLinkingError) {
     if (issue.message == "Missing Type UUID.") {
       missing = true;
       ASSERT_TRUE(payload);
-      EXPECT_EQ(payload->toJsonString({.pretty = false}),
-                "{\"code\":\"missing-uuid\"}");
+      EXPECT_EQ(*payload,
+                cursiv::JsonValue::parse(R"({"code":"missing-uuid"})"));
     }
     if (issue.message
         == "Could not resolve reference to Type named 'Missing'.") {
       linking = true;
       ASSERT_TRUE(payload);
-      EXPECT_EQ(payload->toJsonString({.pretty = false}),
-                "{\"code\":\"linking-error\",\"containerType\":\"Field\","
-                "\"property\":\"type\",\"refText\":\"Missing\"}");
+      EXPECT_EQ(
+          *payload,
+          cursiv::JsonValue::parse(
+              R"({"code":"linking-error","containerType":"Field","property":"type","refText":"Missing"})"));
     }
   }
   EXPECT_TRUE(missing);
@@ -64,21 +65,23 @@ TEST(XsmpDocumentValidator, LinkingErrorDataNamesTheConcreteTypeAndTheMember) {
       ws.language("xsmpcat"),
       "catalogue Links namespace n { public model M extends Nope implements "
       "Nada { reference Vanished r } }");
-  std::map<std::string, std::string> data;
+  std::map<std::string, cursiv::JsonValue> data;
   for (const auto& issue : result.diagnostics)
     if (const auto& payload = issue.details.read().data;
         payload && cursiv::dataCode(issue) == "linking-error")
-      data[payload->object().at("refText").string()] =
-          payload->toJsonString({.pretty = false});
-  EXPECT_EQ(data["Nope"],
-            "{\"code\":\"linking-error\",\"containerType\":\"Model\","
-            "\"property\":\"base\",\"refText\":\"Nope\"}");
-  EXPECT_EQ(data["Nada"],
-            "{\"code\":\"linking-error\",\"containerType\":\"Model\","
-            "\"property\":\"interface_\",\"refText\":\"Nada\"}");
-  EXPECT_EQ(data["Vanished"],
-            "{\"code\":\"linking-error\",\"containerType\":\"Reference\","
-            "\"property\":\"interface_\",\"refText\":\"Vanished\"}");
+      data[payload->object().at("refText").string()] = *payload;
+  EXPECT_EQ(
+      data["Nope"],
+      cursiv::JsonValue::parse(
+          R"({"code":"linking-error","containerType":"Model","property":"base","refText":"Nope"})"));
+  EXPECT_EQ(
+      data["Nada"],
+      cursiv::JsonValue::parse(
+          R"({"code":"linking-error","containerType":"Model","property":"interface_","refText":"Nada"})"));
+  EXPECT_EQ(
+      data["Vanished"],
+      cursiv::JsonValue::parse(
+          R"({"code":"linking-error","containerType":"Reference","property":"interface_","refText":"Vanished"})"));
 }
 
 namespace {

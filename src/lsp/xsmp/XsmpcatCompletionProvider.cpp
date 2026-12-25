@@ -8,7 +8,7 @@
 #include <cursiv/symbols/NodeKindProvider.hpp>
 #include <cursiv/syntax-tree/AstReflection.hpp>
 #include <cursiv/syntax-tree/CstUtils.hpp>
-#include <cursiv/text/LspPosition.hpp>
+#include <cursiv/text/TextEdit.hpp>
 #include <iomanip>
 #include <set>
 #include <sstream>
@@ -52,9 +52,17 @@ cursiv::TextOffset declarationStart(const cursiv::CompletionContext& context) {
   for (auto id = cst.leafAfter(start); id > 0;) {
     const auto leaf = cst.asLeaf(id = cst.leafBefore(id));
     if (leaf.hidden || leaf.recovered) continue;
-    if (cst.grammar()->recordProperty(cst[leaf.id]) != "modifiers"
-        && !cursiv::containerOfType<Attribute>(
-            cursiv::ownerOfLeaf(cst, leaf.id)))
+    // Recovery can insert a declaration keyword before a modifier and
+    // assign the modifier to the missing declaration's name.
+    const auto word = cst.text(id);
+    const auto property = cst.grammar()->recordProperty(cst[id]);
+    const bool modifier =
+        property == "modifiers"
+        || (property == "name" && id > 0
+            && cst[cst.leafBefore(id)].isRecovered()
+            && (isVisibilityModifier(word) || isAbstractModifier(word)));
+    if (!modifier
+        && !cursiv::containerOfType<Attribute>(cursiv::ownerOfLeaf(cst, id)))
       break;
     start = leaf.begin;
   }
@@ -423,7 +431,7 @@ XsmpcatCompletionProvider::createReferenceCompletionItem(
 
   if (candidate.node && docTag(*candidate.node, "deprecated")) {
     item.tags.emplace();
-    item.tags->emplace_back(::lsp::CompletionItemTag::Deprecated);
+    item.tags->emplace_back(cursiv::lsp::CompletionItemTag::Deprecated);
   }
 
   // Inside a definition the item finishes what the type starts.
@@ -469,12 +477,12 @@ XsmpcatCompletionProvider::createReferenceCompletionItem(
   }
 
   if (insertion.find("${") != std::string::npos)
-    item.insertTextFormat = ::lsp::InsertTextFormat::Snippet;
+    item.insertTextFormat = cursiv::lsp::InsertTextFormat::Snippet;
   // A type replaces the name it stands on, also when the caret is before it.
-  item.textEdit =
-      ::lsp::TextEdit{.range = cursiv::toLsp(context.textDocument.rangeAt(
-                          context.tokenOffset, context.tokenEndOffset)),
-                      .newText = insertion};
+  item.textEdit = cursiv::TextEdit{
+      .range = context.textDocument.rangeAt(
+          context.tokenOffset, context.tokenEndOffset, context.cancelToken),
+      .newText = insertion};
   return item;
 }
 
@@ -485,8 +493,8 @@ cursiv::CompletionValueItem XsmpcatCompletionProvider::createSnippet(
   item.sortText = "3000_" + label;
   item.label = std::move(label);
   item.detail = std::move(detail);
-  item.kind = ::lsp::CompletionItemKind::Snippet;
-  item.insertTextFormat = ::lsp::InsertTextFormat::Snippet;
+  item.kind = cursiv::lsp::CompletionItemKind::Snippet;
+  item.insertTextFormat = cursiv::lsp::InsertTextFormat::Snippet;
   item.insertText = std::move(body);
   return item;
 }
@@ -621,7 +629,7 @@ void XsmpcatCompletionProvider::completionForKeyword(
 
   // The `@uuid` of a type goes before all that is already written of it, and
   // one comment holds it once.
-  std::vector<::lsp::TextEdit> uuid;
+  std::vector<cursiv::TextEdit> uuid;
   if (spec->type) {
     const auto start = declarationStart(context);
     const auto comment = docCommentBefore(context.document, start);
@@ -632,7 +640,7 @@ void XsmpcatCompletionProvider::completionForKeyword(
     if (!comment && start == context.tokenOffset)
       body = "/** @uuid " + newUuid() + " */\n" + body;
     else if (!tagged)
-      uuid.push_back(uuidEdit(context.document, start));
+      uuid.push_back(uuidEdit(context.document, start, context.cancelToken));
   }
 
   auto item = createSnippet(std::string(spec->label), std::move(body),
@@ -643,14 +651,15 @@ void XsmpcatCompletionProvider::completionForKeyword(
   (void)accept(context, std::move(item));
 }
 
-std::vector<::lsp::CompletionItem> XsmpcatCompletionProvider::deduplicateItems(
-    std::vector<::lsp::CompletionItem> items) const {
+std::vector<cursiv::lsp::CompletionItem>
+XsmpcatCompletionProvider::deduplicateItems(
+    std::vector<cursiv::lsp::CompletionItem> items) const {
   // Two items are the same when label, detail and inserted text agree. A
   // snippet holds a fresh UUID, so only its label and detail count.
   std::set<std::string> seen;
-  std::erase_if(items, [&](const ::lsp::CompletionItem& item) {
+  std::erase_if(items, [&](const cursiv::lsp::CompletionItem& item) {
     auto key = item.label + '\0' + item.detail.value_or("");
-    if (item.kind != ::lsp::CompletionItemKind::Snippet)
+    if (item.kind != cursiv::lsp::CompletionItemKind::Snippet)
       if (item.textEdit)
         std::visit([&](const auto& edit) { key += '\0' + edit.newText; },
                    *item.textEdit);
@@ -659,24 +668,25 @@ std::vector<::lsp::CompletionItem> XsmpcatCompletionProvider::deduplicateItems(
   return items;
 }
 
-::lsp::CompletionList XsmpcatCompletionProvider::getCompletion(
-    const cursiv::Document& document, const ::lsp::CompletionParams& params,
+cursiv::lsp::CompletionList XsmpcatCompletionProvider::getCompletion(
+    const cursiv::Document& document,
+    const cursiv::lsp::CompletionParams& params,
     const cursiv::CancellationToken& token) const {
   auto list = DefaultCompletionProvider::getCompletion(document, params, token);
   std::ranges::stable_sort(list.items, {}, [](const auto& item) {
     return item.sortText.value_or(item.label);
   });
 
-  const auto offset = std::min(
-      document.textDocument().offsetAt(cursiv::fromLsp(params.position)),
-      static_cast<cursiv::TextOffset>(
-          document.textDocument().getText().size()));
+  const auto offset =
+      std::min(document.textDocument().offsetAt(params.position, token),
+               static_cast<cursiv::TextOffset>(
+                   document.textDocument().getText().size()));
 
   // Right after the `=` of a field or a constant, wherever the caret is on the
   // lines after, a value is offered. Inside a token there is none to offer.
   const auto& cst = document.parseResult.cst();
-  if (const auto id = cst.leafAfter(offset);
-      id < cst.size() && cst.asLeaf(id).begin < offset)
+  if (const auto leaf = cursiv::findLeafAtOffset(cst, offset);
+      leaf && leaf.begin < offset)
     return list;
   const cursiv::AstNode* valueOwner = nullptr;
   cursiv::TextOffset equalsEnd = 0;
@@ -697,21 +707,20 @@ std::vector<::lsp::CompletionItem> XsmpcatCompletionProvider::deduplicateItems(
     expected = constant->type.get();
   if (!expected) return list;
 
-  const auto range =
-      cursiv::toLsp(document.textDocument().rangeAt(offset, offset));
+  const auto range = document.textDocument().rangeAt(offset, offset, token);
   const auto makeItem = [&](std::string label, std::string detail) {
-    ::lsp::CompletionItem item;
+    cursiv::lsp::CompletionItem item;
     item.filterText = label;
     item.detail = std::move(detail);
-    item.kind = ::lsp::CompletionItemKind::Value;
+    item.kind = cursiv::lsp::CompletionItemKind::Value;
     // `=` and a value read apart.
-    item.textEdit = ::lsp::TextEdit{
+    item.textEdit = cursiv::TextEdit{
         .range = range, .newText = (offset == equalsEnd ? " " : "") + label};
     item.label = std::move(label);
     return item;
   };
 
-  std::vector<::lsp::CompletionItem> values;
+  std::vector<cursiv::lsp::CompletionItem> values;
   std::set<std::string> labels;
   const auto add = [&](std::string value) {
     if (!value.empty() && labels.insert(value).second)
@@ -751,15 +760,17 @@ std::vector<::lsp::CompletionItem> XsmpcatCompletionProvider::deduplicateItems(
           if (labels.insert(std::string(description.name)).second) {
             auto item = makeItem(std::string(description.name), "Constant");
             item.kind = lsp.lspShared.nodeKindProvider->getCompletionItemKind(
-                description);
+                *constant);
             std::ostringstream depth;
             depth << std::setw(4) << std::setfill('0')
                   << (std::ranges::count(item.label, '.') + 1);
             item.sortText = "1000_" + depth.str() + "_" + item.label;
             if (const auto documentation =
-                    core.documentationProvider->getDocumentation(*constant))
-              item.documentation = ::lsp::MarkupContent{
-                  .kind = ::lsp::MarkupKind::Markdown, .value = *documentation};
+                    core.documentationProvider->getDocumentation(
+                        *constant, nullptr, token))
+              item.documentation = cursiv::lsp::MarkupContent{
+                  .kind = cursiv::lsp::MarkupKind::Markdown,
+                  .value = *documentation};
             values.push_back(std::move(item));
           }
         return true;

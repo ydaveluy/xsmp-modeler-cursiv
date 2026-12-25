@@ -1,4 +1,5 @@
-#include <cursiv/text/LspPosition.hpp>
+#include <cursiv/text/Range.hpp>
+#include <cursiv/text/TextEdit.hpp>
 #include <cursiv/validation/DocumentValidator.hpp>
 #include <limits>
 #include <unordered_map>
@@ -15,7 +16,7 @@ namespace {
 
 // The issue code of a diagnostic, from its `code` or from the `code` its `data`
 // carries. Empty where it has neither.
-std::string diagnosticCode(const ::lsp::Diagnostic& diagnostic) {
+std::string diagnosticCode(const cursiv::lsp::Diagnostic& diagnostic) {
   if (diagnostic.code)
     if (const auto* code = std::get_if<std::string>(&*diagnostic.code))
       return *code;
@@ -29,27 +30,28 @@ std::string diagnosticCode(const ::lsp::Diagnostic& diagnostic) {
 }  // namespace
 
 void XsmpCodeActionProvider::appendCodeActions(
-    const cursiv::Document& document, const ::lsp::CodeActionParams& params,
-    std::vector<::lsp::CodeAction>& actions,
+    const cursiv::Document& document,
+    const cursiv::lsp::CodeActionParams& params,
+    std::vector<cursiv::lsp::CodeAction>& actions,
     const cursiv::CancellationToken& token) const {
   if (isReadOnlyDocumentUri(document.uri)) return;
 
   const auto text = document.textDocument().getText();
   const auto& cst = document.parseResult.cst();
-  const auto add = [&](std::string title, const ::lsp::Diagnostic& diagnostic,
-                       ::lsp::Range range, std::string replacement) {
-    ::lsp::CodeAction action;
+  const auto add = [&](std::string title,
+                       const cursiv::lsp::Diagnostic& diagnostic,
+                       cursiv::Range range, std::string replacement) {
+    cursiv::lsp::CodeAction action;
     action.title = std::move(title);
-    action.kind = ::lsp::CodeActionKind::QuickFix;
+    action.kind = cursiv::lsp::CodeActionKind::QuickFix;
     action.isPreferred = true;
-    action.diagnostics = std::vector<::lsp::Diagnostic>{diagnostic};
-    ::lsp::TextEdit edit;
+    action.diagnostics = std::vector<cursiv::lsp::Diagnostic>{diagnostic};
+    cursiv::TextEdit edit;
     edit.range = range;
     edit.newText = std::move(replacement);
-    ::lsp::WorkspaceEdit workspace;
+    cursiv::lsp::WorkspaceEdit workspace;
     workspace.changes.emplace();
-    (*workspace.changes)[::lsp::DocumentUri::parse(document.uri)].push_back(
-        std::move(edit));
+    (*workspace.changes)[document.uri].push_back(std::move(edit));
     action.edit = std::move(workspace);
     actions.push_back(std::move(action));
   };
@@ -59,10 +61,10 @@ void XsmpCodeActionProvider::appendCodeActions(
   for (const auto& diagnostic : params.context.diagnostics) {
     cursiv::throwIfCancelled(token);
     const auto code = diagnosticCode(diagnostic);
-    const auto begin = document.textDocument().offsetAt(
-        cursiv::fromLsp(diagnostic.range.start));
+    const auto begin =
+        document.textDocument().offsetAt(diagnostic.range.start, token);
     const auto end =
-        document.textDocument().offsetAt(cursiv::fromLsp(diagnostic.range.end));
+        document.textDocument().offsetAt(diagnostic.range.end, token);
 
     if (code == InvalidUuid || code == DuplicatedUuid) {
       add("Generate new UUID.", diagnostic, diagnostic.range, newUuid());
@@ -92,7 +94,7 @@ void XsmpCodeActionProvider::appendCodeActions(
         }
       if (!type) continue;
 
-      const auto edit = uuidEdit(document, cst[type->cstNodeId].begin);
+      const auto edit = uuidEdit(document, cst[type->cstNodeId].begin, token);
       add("Generate missing UUID.", diagnostic, edit.range, edit.newText);
     } else if (code != cursiv::kParseRepaired && code != cursiv::kSyntaxError
                && code != cursiv::kConversionError) {
@@ -124,8 +126,8 @@ void XsmpCodeActionProvider::appendCodeActions(
           continue;
         }
         unsafeNodes.emplace(selected->cstNodeId, actions.size());
-        const auto at = cursiv::toLsp(
-            document.textDocument().positionAt(cst[selected->cstNodeId].begin));
+        const auto at = document.textDocument().positionAt(
+            cst[selected->cstNodeId].begin, token);
         add("Declare as `unsafe`.", diagnostic, {.start = at, .end = at},
             "unsafe ");
       }

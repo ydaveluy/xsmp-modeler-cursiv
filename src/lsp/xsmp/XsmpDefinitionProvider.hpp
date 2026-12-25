@@ -3,8 +3,15 @@
 #include <cursiv/navigation/DefaultDefinitionProvider.hpp>
 #include <cursiv/navigation/TypeDefinitionProvider.hpp>
 #include <cursiv/references/DefaultReferences.hpp>
+#include <cursiv/text/Position.hpp>
+#include <optional>
 
 namespace xsmp {
+
+// Where `target` is declared: its construct, with its name selected. Nothing
+// for a target with no name in a parsed document.
+std::optional<cursiv::lsp::LocationLink> targetLink(
+    const cursiv::AstNode& target, const cursiv::CancellationToken&);
 
 // What a caret denotes in the deployment languages, beyond the default's
 // resolved references: on a `{name}` placeholder, its template parameter; on a
@@ -31,8 +38,8 @@ class XsmpDefinitionProvider final : public cursiv::DefaultDefinitionProvider {
  public:
   using DefaultDefinitionProvider::DefaultDefinitionProvider;
 
-  std::optional<std::vector<::lsp::LocationLink>> getDefinition(
-      const cursiv::Document&, ::lsp::Position,
+  std::vector<cursiv::lsp::LocationLink> getDefinition(
+      const cursiv::Document&, cursiv::Position,
       const cursiv::CancellationToken&) const override;
 };
 
@@ -45,8 +52,8 @@ class XsmpcatTypeDefinitionProvider final
   explicit XsmpcatTypeDefinitionProvider(const cursiv::CoreServices& services)
       : services(services) {}
 
-  std::optional<std::vector<::lsp::LocationLink>> getTypeDefinition(
-      const cursiv::Document&, ::lsp::Position,
+  std::vector<cursiv::lsp::LocationLink> getTypeDefinition(
+      const cursiv::Document&, cursiv::Position,
       const cursiv::CancellationToken&) const override;
 
  private:

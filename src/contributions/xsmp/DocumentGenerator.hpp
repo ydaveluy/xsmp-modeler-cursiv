@@ -21,14 +21,13 @@ std::vector<std::pair<std::string, std::string>> projectSourceErrors(
 std::vector<std::pair<std::string, std::string>> projectSourceWarnings(
     const XsmpSharedCoreServices&, const Project&);
 
-// The caller holds the workspace write lock. Validates the dependency closure,
-// cleans each selected contribution once, and generates only the target
-// project.
+// Cleans each selected contribution once, and generates only the target
+// project. The caller reads the workspace once it is validated.
 //
 // An empty `output` means the folder of the `xsmp.project`. Returns
-// `generatedProjects`, `skippedProjects` (errors were found, nothing was
-// cleaned) and `failures`. A failure while generating is reported; a
-// cancellation is thrown.
+// `generatedProjects`, `skippedProjects` (the dependency closure has errors,
+// nothing was cleaned) and `failures`. A failure while generating is reported;
+// a cancellation is thrown.
 Json generateProject(XsmpSharedCoreServices&, const Project&,
                      const cursiv::CancellationToken&,
                      const std::filesystem::path& output = {});

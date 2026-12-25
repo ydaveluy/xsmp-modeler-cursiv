@@ -1,7 +1,8 @@
 """Replay real JSON-RPC navigation requests and compare them with the fixture.
 
 Each case is opened in a server, then definition, type definition, hover,
-prepare rename, references and rename are requested at its marked position.
+prepare rename, references and rename are requested at its marked position. An
+expected `{"error": code}` is a refusal.
 """
 import argparse
 import json
@@ -117,7 +118,10 @@ def main():
                         parameters["context"] = {"includeDeclaration": True}
                     if method.endswith("rename"):
                         parameters["newName"] = "Renamed"
-                    actual[method] = server.request(method, parameters)
+                    if isinstance(expected[method], dict) and "error" in expected[method]:
+                        actual[method] = {"error": server.request_error(method, parameters)["code"]}
+                    else:
+                        actual[method] = server.request(method, parameters)
                     errors.extend(differences(normalize(method, expected[method]), normalize(method, actual[method]), method))
                 print(f"{case['name']}: {'PASS' if not errors else '; '.join(errors[:3])}", flush=True)
                 records.append({"name": case["name"], "errors": errors, "expected": expected, "actual": actual})

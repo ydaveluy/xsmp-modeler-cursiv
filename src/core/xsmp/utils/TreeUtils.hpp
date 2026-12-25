@@ -6,7 +6,6 @@
 #include <cursiv/syntax-tree/AstWalk.hpp>
 #include <cursiv/syntax-tree/CstUtils.hpp>
 #include <cursiv/workspace/Document.hpp>
-#include <cursiv/workspace/Documents.hpp>
 #include <cursiv/workspace/IndexManager.hpp>
 #include <stdexcept>
 #include <vector>
@@ -43,23 +42,6 @@ inline std::vector<cursiv::AstNodeDescription> indexedElements(
                               return true;
                             });
   return result;
-}
-
-// The current node of an index entry. Throws when it or its document is gone.
-inline const cursiv::AstNode& resolveNode(
-    const cursiv::Documents& documents,
-    const cursiv::AstNodeDescription& description) {
-  // Present while the entry's own build stands, and the index drops the entries
-  // of a document it rebuilds.
-  if (description.node) return *description.node;
-  const auto document = documents.getDocument(description.documentId);
-  if (!document)
-    throw std::invalid_argument("The XSMP symbol document is absent");
-  for (auto* node : document->parseResult.nodes())
-    if (node->cstNodeId == description.symbolId
-        && node->type == description.type)
-      return *node;
-  throw std::invalid_argument("The XSMP symbol is absent from its document");
 }
 
 // Where `feature` of `node` is written, or the whole node when it is not. Empty

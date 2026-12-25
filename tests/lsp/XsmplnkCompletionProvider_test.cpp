@@ -20,19 +20,18 @@ TEST(XsmplnkCompletionProvider, StatementsFollowAWholeLink) {
   (void)xsmp::parse(world, "xsmpasb",
                     "assembly Asm\nRoot: n.Root\n{ kid += Kid: n.Kid }\n",
                     "file:///links/smdl/Asm.xsmpasb");
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmplnk"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "link L for Asm\n/\n{\n    field link Kid.o -> Kid.i\n    "
                   "<|>\n}\n",
           .assertion =
-              [](const ::lsp::CompletionList& list) {
-                EXPECT_TRUE(xsmp::hasLabel(list, "Component Link Base"));
-                EXPECT_TRUE(xsmp::hasLabel(list, "Field Link"));
-                EXPECT_TRUE(xsmp::hasLabel(list, "Kid"));
+              [](const cursiv::lsp::CompletionList& list) {
+                EXPECT_TRUE(cursiv::test::offers(list, "Component Link Base"));
+                EXPECT_TRUE(cursiv::test::offers(list, "Field Link"));
+                EXPECT_TRUE(cursiv::test::offers(list, "Kid"));
                 // Not a member of `Kid`, read as if the path went on.
-                EXPECT_FALSE(xsmp::hasLabel(list, "i"));
+                EXPECT_FALSE(cursiv::test::offers(list, "i"));
               },
-          .parseOptions = xsmp::documentAt("file:///links/smdl/L.xsmplnk"),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt("file:///links/smdl/L.xsmplnk")});
 }

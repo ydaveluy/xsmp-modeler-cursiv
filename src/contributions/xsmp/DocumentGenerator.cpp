@@ -86,19 +86,14 @@ Json generateProject(XsmpSharedCoreServices& shared, const Project& project,
     directory = std::filesystem::path(*path).parent_path();
   }
 
-  // Validate the whole closure afresh: an error anywhere skips the generation.
-  auto visible = projectDocuments(shared, project, true);
-  for (auto* document : visible)
-    if (document->state >= cursiv::DocumentState::IndexedReferences)
-      shared.documentBuilder->resetToState(
-          *document, cursiv::DocumentState::IndexedReferences);
-  shared.documentBuilder->build(visible, token, {.validation = true});
-
-  std::size_t errors = 0;
-  for (const auto* document : visible)
+  // An error anywhere in the closure skips the generation, as does a document
+  // that could not be validated.
+  auto errors = projectSourceErrors(shared, project).size();
+  for (const auto* document : projectDocuments(shared, project, true)) {
+    if (document->state < cursiv::DocumentState::Validated) ++errors;
     for (const auto& diagnostic : document->diagnostics)
       if (diagnostic.severity == cursiv::DiagnosticSeverity::Error) ++errors;
-  errors += projectSourceErrors(shared, project).size();
+  }
   if (errors)
     return JsonObject{
         {"generatedProjects", JsonArray{}},
@@ -120,8 +115,8 @@ Json generateProject(XsmpSharedCoreServices& shared, const Project& project,
     }
     // The last point to stop: past it the generation goes to its end, as
     // generated files left half done would match neither the old model nor the
-    // new one. An edit waits for it, since this runs in a write of the
-    // workspace lock.
+    // new one. An edit waits for it, since this runs in a read of the
+    // workspace.
     cursiv::throwIfCancelled(token);
     contributions.generate(std::span(&group, 1));
   } catch (const cursiv::OperationCancelled&) {

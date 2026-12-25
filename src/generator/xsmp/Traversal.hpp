@@ -30,8 +30,9 @@ inline std::vector<const Catalogue*> packageDependencies(
   std::set<const Catalogue*> dependencies;
   if (parsed.references)
     parsed.references->visitResolved(
-        parsed.references->handles, [&](cursiv::TextOffset, cursiv::TextOffset,
-                                        const cursiv::AstNode& target, bool) {
+        parsed.references->handles, cursiv::kNoCancel,
+        [&](cursiv::TextOffset, cursiv::TextOffset,
+            const cursiv::AstNode& target, bool) {
           if (cursiv::ast_cast<const Interface>(&target)) return;
           const auto* document = target.getDocument();
           if (!document || isBuiltinUri(document->uri)) return;

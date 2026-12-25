@@ -84,7 +84,7 @@ TEST(Scaffolding, PythonTestsGoInTheGeneratedPackage) {
     const auto report = xsmp::generateProject(
         *shared, *cursiv::ast_cast<xsmp::Project>(document->parseResult.value),
         cursiv::kNoCancel);
-    EXPECT_TRUE(report.object().get("failures").array().empty());
+    EXPECT_TRUE(report.object().at("failures").array().empty());
     const auto folder = project / "python" / package;
     EXPECT_TRUE(std::filesystem::exists(folder / "__init__.py"));
     const auto test =

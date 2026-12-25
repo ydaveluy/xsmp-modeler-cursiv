@@ -1,12 +1,13 @@
 #include <algorithm>
 #include <cursiv/references/References.hpp>
 #include <cursiv/services/SharedCoreServices.hpp>
-#include <cursiv/text/LspPosition.hpp>
+#include <cursiv/text/Position.hpp>
+#include <cursiv/text/Range.hpp>
+#include <cursiv/text/TextEdit.hpp>
 #include <cursiv/workspace/Documents.hpp>
 #include <string>
 #include <xsmp/XsmpRenameProvider.hpp>
 #include <xsmp/ast.hpp>
-#include <xsmp/workspace/SourceUri.hpp>
 
 namespace xsmp {
 
@@ -55,26 +56,20 @@ std::string spelled(const cursiv::Document& document, cursiv::TextOffset begin,
 
 }  // namespace
 
-std::optional<::lsp::Range> XsmpRenameProvider::prepareRename(
-    const cursiv::Document& document, ::lsp::Position position,
+std::optional<cursiv::Range> XsmpRenameProvider::prepareRename(
+    const cursiv::Document& document, cursiv::Position position,
     const cursiv::CancellationToken& token) const {
-  if (isReadOnlyDocumentUri(document.uri)) return std::nullopt;
   const auto found = services.references->findDeclarations(
-      document, document.textDocument().offsetAt(cursiv::fromLsp(position)),
-      token);
+      document, document.textDocument().offsetAt(position, token), token);
   // An unresolved reference is not renamed, unlike in the default provider:
   // unchecked deployment paths would become rename targets.
   if (!found) return std::nullopt;
-  for (const auto* target : found.targets)
-    if (const auto* home = target->getDocument();
-        home && isReadOnlyDocumentUri(home->uri))
-      return std::nullopt;
-  return cursiv::toLsp(
-      document.textDocument().rangeAt(found.span.begin, found.span.end));
+  return cursiv::DefaultRenameProvider::prepareRename(document, position,
+                                                      token);
 }
 
-std::optional<::lsp::WorkspaceEdit> XsmpRenameProvider::rename(
-    const cursiv::Document& document, ::lsp::Position position,
+std::optional<cursiv::lsp::WorkspaceEdit> XsmpRenameProvider::rename(
+    const cursiv::Document& document, cursiv::Position position,
     std::string_view newName, const cursiv::CancellationToken& token) const {
   if (!prepareRename(document, position, token)) return std::nullopt;
   auto edit =
@@ -82,8 +77,7 @@ std::optional<::lsp::WorkspaceEdit> XsmpRenameProvider::rename(
   if (!edit) return edit;
 
   const auto declaration = services.references->findDeclarations(
-      document, document.textDocument().offsetAt(cursiv::fromLsp(position)),
-      token);
+      document, document.textDocument().offsetAt(position, token), token);
   if (!declaration || declaration.targets.empty()) return edit;
 
   // The default renamed the name itself. What is left are the references that
@@ -123,12 +117,11 @@ std::optional<::lsp::WorkspaceEdit> XsmpRenameProvider::rename(
         }
         if (oldName == replacement || oldName != normalized) continue;
 
-        ::lsp::TextEdit rewrite;
-        rewrite.range = cursiv::toLsp(
-            text.rangeAt(reference.sourceBegin, reference.sourceEnd));
+        cursiv::TextEdit rewrite;
+        rewrite.range =
+            text.rangeAt(reference.sourceBegin, reference.sourceEnd, token);
         rewrite.newText = std::move(replacement);
-        auto& changes =
-            (*edit->changes)[::lsp::DocumentUri::parse(source->uri)];
+        auto& changes = (*edit->changes)[source->uri];
         // It takes the place of the default's edit at the same start.
         const auto existing =
             std::ranges::find_if(changes, [&](const auto& other) {

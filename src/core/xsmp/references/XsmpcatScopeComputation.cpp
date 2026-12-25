@@ -5,7 +5,7 @@
 #include <xsmp/workspace/SourceUri.hpp>
 
 #include "cursiv/syntax-tree/AstNode.hpp"
-#include "cursiv/workspace/AstNodeDescriptionProvider.hpp"
+#include "cursiv/workspace/AstNodeDescription.hpp"
 #include "cursiv/workspace/Document.hpp"
 
 namespace xsmp {
@@ -60,15 +60,11 @@ void XsmpcatScopeComputation::exportType(
     NamedElement& type, std::string_view name,
     std::vector<cursiv::AstNodeDescription>& exported,
     const cursiv::Document& document) const {
-  if (auto description = services.astNodeDescriptionProvider->createDescription(
-          type, name, &document))
-    exported.push_back(*std::move(description));
+  exported.push_back(cursiv::describe(type, name, document.id));
 
   each_named_value(type, [&](cursiv::AstNode& member, std::string_view leaf) {
-    if (auto description =
-            services.astNodeDescriptionProvider->createDescription(
-                member, document.keepText(name, ".", leaf), &document))
-      exported.push_back(*std::move(description));
+    exported.push_back(cursiv::describe(
+        member, document.keepText(name, ".", leaf), document.id));
   });
 }
 
@@ -77,9 +73,7 @@ void XsmpcatScopeComputation::exportNamespace(
     std::vector<cursiv::AstNodeDescription>& exported,
     const cursiv::Document& document,
     const cursiv::CancellationToken& cancelToken) const {
-  if (auto description = services.astNodeDescriptionProvider->createDescription(
-          ns, name, &document))
-    exported.push_back(*std::move(description));
+  exported.push_back(cursiv::describe(ns, name, document.id));
 
   for (NamedElement* const element : ns.elements) {
     if (element == nullptr || element->name.empty()) continue;
@@ -134,20 +128,15 @@ std::vector<cursiv::AstNodeDescription> XsmpcatScopeComputation::qualifyInto(
       each_named_value(
           *element,
           [&](cursiv::AstNode& member, std::string_view leaf) {
-            auto description =
-                services.astNodeDescriptionProvider->createDescription(
-                    member, symbols.keepText(element->name, ".", leaf),
-                    &document);
-            if (!description) return;
-            symbols.add(&ns, *description);
-            contributed.push_back(*std::move(description));
+            contributed.push_back(cursiv::describe(
+                member, symbols.keepText(element->name, ".", leaf),
+                document.id));
+            symbols.add(&ns, contributed.back());
           },
           true);
     }
-    if (auto description =
-            services.astNodeDescriptionProvider->createDescription(*element, {},
-                                                                   &document))
-      contributed.push_back(*std::move(description));
+    contributed.push_back(
+        cursiv::describe(*element, element->name, document.id));
   }
   return contributed;
 }

@@ -68,8 +68,8 @@ local copy, add `-DCURSIV_SOURCE_DIR=/path/to/cursiv` when configuring.
 
 MSVC is not supported.
 
-The WASI build finds the SDK through `WASI_SDK`, `~/wasi-sdk-35.0` or
-`/opt/wasi-sdk`. The first command below installs it, on every platform:
+The WASI build finds the SDK in `~/wasi-sdk`, or in the folder that `WASI_SDK`
+names. The first command below installs it, on every platform:
 
 ```sh
 cmake -P tools/fetch-wasi-sdk.cmake

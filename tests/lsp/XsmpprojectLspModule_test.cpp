@@ -11,8 +11,7 @@
 // CST position to the documentation attached via `"kw"_kw.doc("…")`.
 TEST(XsmpprojectLspModule, RendersKeywordDocumentation) {
   auto ws = xsmp::xsmpprojectWorkspace();
-  (void)cursiv::test::expectHover(
-      ws.language("xsmpproject"),
-      {.text = "proj<|>ect 'demo'\n",
-       .hoverMatches = cursiv::test::contains("XSMP")});
+  cursiv::test::expectHover(ws.language("xsmpproject"),
+                            {.text = "proj<|>ect 'demo'\n",
+                             .hoverMatches = cursiv::test::contains("XSMP")});
 }

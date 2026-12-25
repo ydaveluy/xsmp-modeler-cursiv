@@ -1,4 +1,4 @@
-#include <cursiv/workspace/AstNodeDescriptionProvider.hpp>
+#include <cursiv/workspace/AstNodeDescription.hpp>
 #include <cursiv/workspace/Document.hpp>
 #include <xsmp/ast.hpp>
 #include <xsmp/references/XsmpsedScopeComputation.hpp>
@@ -19,9 +19,7 @@ XsmpsedScopeComputation::collectExportedSymbols(
       auto* task = const_cast<Task*>(cursiv::ast_cast<Task>(node));
       if (!task) continue;
       const auto name = document.keepText(schedule->name, ".", task->name);
-      if (auto d = services.astNodeDescriptionProvider->createDescription(
-              *task, name, &document))
-        result.push_back(*d);
+      result.push_back(cursiv::describe(*task, name, document.id));
     }
   }
   return result;

@@ -721,27 +721,21 @@ TEST(ProjectManager,
 namespace {
 
 // A workspace that tells which documents the last edit validated.
-struct Edits : Fixture, cursiv::DocumentPhaseListener {
+struct Edits : Fixture {
   std::mutex mutex;
   std::set<std::string> validated;
+  cursiv::Subscription validating;
 
   Edits() {
     auto& shared = ws.shared<xsmp::XsmpSharedServices>();
-    shared.documentBuilder->addDocumentPhaseListener(*this);
+    validating = shared.documentBuilder->onDocumentPhase(
+        cursiv::DocumentState::Validated,
+        [this](const cursiv::Document& document, const auto&) {
+          const std::scoped_lock lock(mutex);
+          validated.insert(document.uri);
+        });
     shared.serviceRegistry->registerServices(
         xsmp::createXsmpcfgServices(shared));
-  }
-
-  ~Edits() override {
-    ws.shared().documentBuilder->removeDocumentPhaseListener(*this);
-  }
-
-  void onDocumentPhase(cursiv::Document& document,
-                       cursiv::DocumentState reached,
-                       const cursiv::CancellationToken&) override {
-    const std::scoped_lock lock(mutex);
-    if (reached == cursiv::DocumentState::Validated)
-      validated.insert(document.uri);
   }
 
   void edit(const Doc& document, std::string text) {
@@ -1108,19 +1102,6 @@ TEST(ProjectManager, DuplicatedUuidsReachOtherProjectsAndTheirLocationsFollow) {
 
 // A cancelled update leaves its work to the next one, whatever it had reached.
 TEST(ProjectManager, AResumedUpdateFinishesWhatACancelledOneLeft) {
-  struct Cancel : cursiv::BuildPhaseListener {
-    std::stop_source source;
-    cursiv::DocumentState at;
-
-    explicit Cancel(cursiv::DocumentState state) : at(state) {}
-
-    void onBuildPhase(cursiv::DocumentState reached,
-                      std::span<cursiv::Document* const>,
-                      const cursiv::CancellationToken&) override {
-      if (reached == at) source.request_stop();
-    }
-  };
-
   for (const auto state : {cursiv::DocumentState::IndexedContent,
                            cursiv::DocumentState::ComputedScopes}) {
     SCOPED_TRACE(static_cast<int>(state));
@@ -1136,8 +1117,9 @@ TEST(ProjectManager, AResumedUpdateFinishesWhatACancelledOneLeft) {
                     catalogueOf("C", 3, "struct Third {}"));
     fx.build({app, other, a, b, c}, /*validate=*/true);
 
-    Cancel cancel(state);
-    shared.documentBuilder->addBuildPhaseListener(cancel);
+    std::stop_source source;
+    auto cancelling = shared.documentBuilder->onBuildPhase(
+        state, [&source](auto, const auto&) { source.request_stop(); });
     shared.documentFactory->attachTextDocument(
         *a, cursiv::TextDocument::create(
                 a->uri, "xsmpcat", a->textDocument().version() + 1,
@@ -1145,8 +1127,8 @@ TEST(ProjectManager, AResumedUpdateFinishesWhatACancelledOneLeft) {
     a->isOpen = true;
     const std::string_view changed[] = {a->uri};
     EXPECT_ANY_THROW(
-        shared.documentBuilder->update(changed, {}, cancel.source.get_token()));
-    shared.documentBuilder->removeBuildPhaseListener(cancel);
+        shared.documentBuilder->update(changed, {}, source.get_token()));
+    cancelling.reset();
 
     shared.documentBuilder->update({}, {}, cursiv::kNoCancel);
     EXPECT_NE(findDiagnostic(a, "Duplicated Type name."), nullptr);

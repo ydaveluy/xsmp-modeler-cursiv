@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cursiv/text/Position.hpp>
 #include <string>
 #include <vector>
 #include <xsmp/Builtins.hpp>
@@ -10,7 +11,7 @@
 namespace {
 
 // Depth-first collection of every symbol name in the outline tree.
-void collectNames(std::span<const ::lsp::DocumentSymbol> symbols,
+void collectNames(std::span<const cursiv::lsp::DocumentSymbol> symbols,
                   std::vector<std::string>& out) {
   for (const auto& symbol : symbols) {
     out.push_back(symbol.name);
@@ -26,7 +27,7 @@ void collectNames(std::span<const ::lsp::DocumentSymbol> symbols,
 // catalogue → namespace → type → members.
 TEST(XsmpDocumentSymbolProvider, OutlineHierarchy) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectSymbols(
+  cursiv::test::expectSymbols(
       ws.language("xsmpcat"),
       cursiv::test::ExpectedSymbolsCallback{
           .text = "catalogue c\n"
@@ -39,28 +40,30 @@ TEST(XsmpDocumentSymbolProvider, OutlineHierarchy) {
                   "    field P y\n"
                   "  }\n"
                   "}\n",
-          .assertion = [](std::span<const ::lsp::DocumentSymbol> symbols) {
-            // The top level is the catalogue itself.
-            ASSERT_EQ(symbols.size(), 1U);
-            EXPECT_EQ(symbols[0].name, "c");
+          .assertion =
+              [](std::span<const cursiv::lsp::DocumentSymbol> symbols) {
+                // The top level is the catalogue itself.
+                ASSERT_EQ(symbols.size(), 1U);
+                EXPECT_EQ(symbols[0].name, "c");
 
-            std::vector<std::string> names;
-            collectNames(symbols, names);
-            const auto has = [&](const std::string& name) {
-              return std::ranges::find(names, name) != names.end();
-            };
-            EXPECT_TRUE(has("n")) << "namespace missing from outline";
-            EXPECT_TRUE(has("P")) << "primitive missing from outline";
-            EXPECT_TRUE(has("S")) << "struct missing from outline";
-            EXPECT_TRUE(has("x")) << "field x missing from outline";
-            EXPECT_TRUE(has("y")) << "field y missing from outline";
-          }});
+                std::vector<std::string> names;
+                collectNames(symbols, names);
+                const auto has = [&](const std::string& name) {
+                  return std::ranges::find(names, name) != names.end();
+                };
+                EXPECT_TRUE(has("n")) << "namespace missing from outline";
+                EXPECT_TRUE(has("P")) << "primitive missing from outline";
+                EXPECT_TRUE(has("S")) << "struct missing from outline";
+                EXPECT_TRUE(has("x")) << "field x missing from outline";
+                EXPECT_TRUE(has("y")) << "field y missing from outline";
+              }});
 }
 
 namespace {
 
-const ::lsp::DocumentSymbol* symbol(
-    std::span<const ::lsp::DocumentSymbol> symbols, std::string_view name) {
+const cursiv::lsp::DocumentSymbol* symbol(
+    std::span<const cursiv::lsp::DocumentSymbol> symbols,
+    std::string_view name) {
   for (const auto& item : symbols) {
     if (item.name == name) return &item;
     if (item.children)
@@ -73,7 +76,7 @@ const ::lsp::DocumentSymbol* symbol(
 
 TEST(XsmpDocumentSymbolProvider, DetailsDeprecatedAndParameterSignatures) {
   auto world = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectSymbols(
+  cursiv::test::expectSymbols(
       world.language("xsmpcat"),
       cursiv::test::ExpectedSymbolsCallback{
           .text =
@@ -87,7 +90,8 @@ TEST(XsmpDocumentSymbolProvider, DetailsDeprecatedAndParameterSignatures) {
             ASSERT_NE(legacy, nullptr);
             ASSERT_TRUE(legacy->tags);
             ASSERT_EQ(legacy->tags->size(), 1u);
-            EXPECT_EQ(legacy->tags->front(), ::lsp::SymbolTag::Deprecated);
+            EXPECT_EQ(legacy->tags->front(),
+                      cursiv::lsp::SymbolTag::Deprecated);
             const auto* sensors = symbol(symbols, "sensors");
             ASSERT_NE(sensors, nullptr);
             EXPECT_EQ(sensors->detail, "demo.Legacy*");
@@ -105,7 +109,7 @@ TEST(XsmpDocumentSymbolProvider, DetailsDeprecatedAndParameterSignatures) {
 TEST(XsmpDocumentSymbolProvider, ConstMethodsReadAsConst) {
   auto world = xsmp::xsmpcatWorkspace();
   xsmp::loadXsmpcatBuiltins(world.shared<xsmp::XsmpSharedServices>());
-  (void)cursiv::test::expectSymbols(
+  cursiv::test::expectSymbols(
       world.language("xsmpcat"),
       cursiv::test::ExpectedSymbolsCallback{
           .text = "catalogue Demo\nnamespace demo { public model Probe { def "
@@ -123,12 +127,12 @@ TEST(XsmpDocumentSymbolProvider, SelectionRangeIsTheName) {
   const std::string text =
       "catalogue c\nnamespace n { public struct Point { field Smp.Bool x } }";
   const std::string uri = "file:///symbols/point.xsmpcat";
-  (void)cursiv::test::expectSymbols(
+  cursiv::test::expectSymbols(
       world.language("xsmpcat"),
       cursiv::test::ExpectedSymbolsCallback{
           .text = text,
           .assertion =
-              [&](std::span<const ::lsp::DocumentSymbol> symbols) {
+              [&](std::span<const cursiv::lsp::DocumentSymbol> symbols) {
                 ASSERT_EQ(symbols.size(), 1u);
                 const auto& space = symbols[0].children->front();
                 const auto& point = space.children->front();
@@ -136,9 +140,8 @@ TEST(XsmpDocumentSymbolProvider, SelectionRangeIsTheName) {
                 const auto document =
                     world.shared().documents->getDocument(uri);
                 ASSERT_TRUE(document);
-                const auto offset = [&](::lsp::Position position) {
-                  return document->textDocument().offsetAt(
-                      cursiv::fromLsp(position));
+                const auto offset = [&](cursiv::Position position) {
+                  return document->textDocument().offsetAt(position);
                 };
                 EXPECT_EQ(offset(point.range.start), text.find("public"));
                 EXPECT_EQ(offset(point.selectionRange.start),
@@ -151,27 +154,28 @@ TEST(XsmpDocumentSymbolProvider, SelectionRangeIsTheName) {
 
 TEST(XsmpDocumentSymbolProvider, OutlineHoldsTheEnumerationLiterals) {
   auto world = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectSymbols(
+  cursiv::test::expectSymbols(
       world.language("xsmpcat"),
       cursiv::test::ExpectedSymbolsCallback{
           .text = "catalogue c\nnamespace n { enum E { A = 0, B = 1 } }",
-          .assertion = [](std::span<const ::lsp::DocumentSymbol> symbols) {
-            const auto& enumeration =
-                symbols[0].children->front().children->front();
-            EXPECT_EQ(enumeration.name, "E");
-            ASSERT_TRUE(enumeration.children);
-            ASSERT_EQ(enumeration.children->size(), 2u);
-            EXPECT_EQ((*enumeration.children)[0].name, "A");
-            EXPECT_EQ((*enumeration.children)[0].kind,
-                      ::lsp::SymbolKind::EnumMember);
-            EXPECT_EQ((*enumeration.children)[1].name, "B");
-          }});
+          .assertion =
+              [](std::span<const cursiv::lsp::DocumentSymbol> symbols) {
+                const auto& enumeration =
+                    symbols[0].children->front().children->front();
+                EXPECT_EQ(enumeration.name, "E");
+                ASSERT_TRUE(enumeration.children);
+                ASSERT_EQ(enumeration.children->size(), 2u);
+                EXPECT_EQ((*enumeration.children)[0].name, "A");
+                EXPECT_EQ((*enumeration.children)[0].kind,
+                          cursiv::lsp::SymbolKind::EnumMember);
+                EXPECT_EQ((*enumeration.children)[1].name, "B");
+              }});
 }
 
 namespace {
 
 std::vector<std::string> renderOutline(
-    std::span<const ::lsp::DocumentSymbol> symbols, unsigned indent = 0) {
+    std::span<const cursiv::lsp::DocumentSymbol> symbols, unsigned indent = 0) {
   std::vector<std::string> result;
   for (auto& symbol : symbols) {
     result.push_back(std::string(indent, ' ') + symbol.name);
@@ -188,7 +192,7 @@ std::vector<std::string> renderOutline(
 TEST(XsmpDocumentSymbolProvider,
      AssemblyOutlineIncludesConfigurationAndSubInstances) {
   auto world = xsmp::deploymentWorkspace();
-  (void)cursiv::test::expectSymbols(
+  cursiv::test::expectSymbols(
       world.language("xsmpasb"),
       cursiv::test::ExpectedSymbolsCallback{
           .text =
@@ -204,13 +208,13 @@ TEST(XsmpDocumentSymbolProvider,
                           "      field link src.out -> dst.in"}));
             ASSERT_TRUE(symbols[0].children);
             EXPECT_EQ(symbols[0].children->front().kind,
-                      ::lsp::SymbolKind::Object);
+                      cursiv::lsp::SymbolKind::Object);
           }});
 }
 
 TEST(XsmpDocumentSymbolProvider, LinkBaseOutlineIncludesPathsAndLinks) {
   auto world = xsmp::deploymentWorkspace();
-  (void)cursiv::test::expectSymbols(
+  cursiv::test::expectSymbols(
       world.language("xsmplnk"),
       cursiv::test::ExpectedSymbolsCallback{
           .text = "link Demo\n/Root { event link a -> b child { field link "
@@ -227,7 +231,7 @@ TEST(XsmpDocumentSymbolProvider, LinkBaseOutlineIncludesPathsAndLinks) {
 TEST(XsmpDocumentSymbolProvider,
      ScheduleOutlineIncludesActivityArgumentsAndEvents) {
   auto world = xsmp::deploymentWorkspace();
-  (void)cursiv::test::expectSymbols(
+  cursiv::test::expectSymbols(
       world.language("xsmpsed"),
       cursiv::test::ExpectedSymbolsCallback{
           .text =
@@ -248,7 +252,7 @@ TEST(XsmpDocumentSymbolProvider,
 TEST(XsmpDocumentSymbolProvider,
      ConfigurationOutlineIncludesContextIncludesAndValues) {
   auto world = xsmp::deploymentWorkspace();
-  (void)cursiv::test::expectSymbols(
+  cursiv::test::expectSymbols(
       world.language("xsmpcfg"),
       cursiv::test::ExpectedSymbolsCallback{
           .text =

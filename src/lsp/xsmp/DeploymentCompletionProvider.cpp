@@ -203,8 +203,9 @@ std::string operationText(const Operation& operation) {
 
 }  // namespace
 
-::lsp::CompletionList DeploymentCompletionProvider::getCompletion(
-    const cursiv::Document& document, const ::lsp::CompletionParams& params,
+cursiv::lsp::CompletionList DeploymentCompletionProvider::getCompletion(
+    const cursiv::Document& document,
+    const cursiv::lsp::CompletionParams& params,
     const cursiv::CancellationToken& token) const {
   auto list = DefaultCompletionProvider::getCompletion(document, params, token);
   std::ranges::stable_sort(list.items, {}, [](const auto& i) {
@@ -336,15 +337,15 @@ DeploymentCompletionProvider::createReferenceCompletionItem(
   const auto* node = candidate.node;
   if (node && docTag(*node, "deprecated")) {
     item.tags.emplace();
-    item.tags->emplace_back(::lsp::CompletionItemTag::Deprecated);
+    item.tags->emplace_back(cursiv::lsp::CompletionItemTag::Deprecated);
   }
 
   // Turns the item into a value that inserts `content`, not just the name.
   const auto write = [&](std::string content, std::string detail) {
-    item.kind = ::lsp::CompletionItemKind::Value;
+    item.kind = cursiv::lsp::CompletionItemKind::Value;
     item.sortText = "2000_" + item.label;
     if (snippetText(content))
-      item.insertTextFormat = ::lsp::InsertTextFormat::Snippet;
+      item.insertTextFormat = cursiv::lsp::InsertTextFormat::Snippet;
     item.textEdit = buildCompletionTextEdit(context, std::move(content));
     item.detail = std::move(detail);
   };
@@ -417,8 +418,8 @@ void DeploymentCompletionProvider::offerSnippet(const Context& context,
 
   cursiv::CompletionValueItem item;
   item.detail = std::move(detail);
-  item.kind = ::lsp::CompletionItemKind::Snippet;
-  item.insertTextFormat = ::lsp::InsertTextFormat::Snippet;
+  item.kind = cursiv::lsp::CompletionItemKind::Snippet;
+  item.insertTextFormat = cursiv::lsp::InsertTextFormat::Snippet;
   item.textEdit = buildCompletionTextEdit(context, body);
   item.insertText = std::move(body);
   item.filterText = label;
@@ -440,22 +441,22 @@ bool DeploymentCompletionProvider::offerValue(const Context& context,
 
   cursiv::CompletionValueItem item;
   item.detail = std::move(detail);
-  item.kind = ::lsp::CompletionItemKind::Value;
+  item.kind = cursiv::lsp::CompletionItemKind::Value;
   if (snippetText(content))
-    item.insertTextFormat = ::lsp::InsertTextFormat::Snippet;
+    item.insertTextFormat = cursiv::lsp::InsertTextFormat::Snippet;
   item.textEdit = buildCompletionTextEdit(context, std::move(content));
   item.filterText = label;
   item.sortText = "2000_" + label;
   item.label = std::move(label);
 
   if (node) {
-    if (const auto docs =
-            services.documentationProvider->getDocumentation(*node))
-      item.documentation = ::lsp::MarkupContent{
-          .kind = ::lsp::MarkupKind::Markdown, .value = *docs};
+    if (const auto docs = services.documentationProvider->getDocumentation(
+            *node, nullptr, context.cancelToken))
+      item.documentation = cursiv::lsp::MarkupContent{
+          .kind = cursiv::lsp::MarkupKind::Markdown, .value = *docs};
     if (docTag(*node, "deprecated")) {
       item.tags.emplace();
-      item.tags->emplace_back(::lsp::CompletionItemTag::Deprecated);
+      item.tags->emplace_back(cursiv::lsp::CompletionItemTag::Deprecated);
     }
   }
   return accept(context, std::move(item));

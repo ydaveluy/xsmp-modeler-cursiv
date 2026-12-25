@@ -11,15 +11,15 @@ endfunction()
 # Every other package links it.
 cursiv_generate_language(ID xsmpcat
   GRAMMAR xsmp/XsmpcatGrammar.hpp NAMESPACE xsmp::Xsmpcat
-  EXTENSIONS .xsmpcat OUT xsmp/generated)
+  EXTENSIONS .xsmpcat)
 cursiv_generate_language(ID xsmpproject
   GRAMMAR xsmp/XsmpprojectGrammar.hpp NAMESPACE xsmp::Xsmpproject
-  EXTENSIONS .xsmpprofile .xsmptool FILE_NAMES xsmp.project OUT xsmp/generated)
+  EXTENSIONS .xsmpprofile .xsmptool FILE_NAMES xsmp.project)
 foreach(language IN ITEMS xsmpasb xsmpcfg xsmplnk xsmpsed)
   string(SUBSTRING "${language}" 1 -1 suffix)
   cursiv_generate_language(ID ${language}
     GRAMMAR xsmp/X${suffix}Grammar.hpp NAMESPACE xsmp::X${suffix}
-    EXTENSIONS .${language} OUT xsmp/generated)
+    EXTENSIONS .${language})
 endforeach()
 
 include(${PROJECT_SOURCE_DIR}/cmake/EmbedBuiltins.cmake)

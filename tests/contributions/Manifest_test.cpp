@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cursiv/utils/JsonValue.hpp>
 #include <xsmp/CliWorkspace.hpp>
 #include <xsmp/Contributions.hpp>
 #include <xsmp/Json.hpp>
@@ -40,19 +41,20 @@ TEST(Manifest, APackageChoosesTheHandlerOfThisKindOfServer) {
   // None of these handlers exists: the failure says which one was chosen, and
   // nothing runs.
   const auto chosen = [&](xsmp::JsonObject entry) {
-    entry.insert("descriptor", "tool.xsmptool");
-    entry.insert("apiVersion", "^2.0.0");
+    entry["descriptor"] = "tool.xsmptool";
+    entry["apiVersion"] = "^2.0.0";
     xsmp::writeFileIfChanged(
         directory.path / "package.json",
-        ::lsp::json::stringify(xsmp::JsonObject{
-            {"name", "package"},
-            {"contributes",
-             xsmp::JsonObject{{"xsmp", xsmp::JsonArray{std::move(entry)}}}}}));
+        xsmp::Json(xsmp::JsonObject{
+                       {"name", "package"},
+                       {"contributes",
+                        xsmp::JsonObject{
+                            {"xsmp", xsmp::JsonArray{std::move(entry)}}}}})
+            .toJsonString());
     const auto report =
         xsmp::Registry{}.registerPackage(*shared, directory.path);
     return xsmp::stringAt(
-        report.object().get("failures").array().front().object(),
-        "handlerPath");
+        report.object().at("failures").array().front().object(), "handlerPath");
   };
   EXPECT_EQ(chosen({{"handler", "./any"}}), "./any");
   EXPECT_EQ(

@@ -114,10 +114,9 @@ namespace demo {
             assert 'CXX_STANDARD=11' in (scaffold_dir/'Makefile').read_text()
             server.send('textDocument/didChange',{'textDocument':{'uri':catalogue.as_uri(),'version':2},
                         'contentChanges':[{'text':valid.replace('fea_value','invalidValue')}]})
-            server.request('xsmp/getContributionSummaries')
-            publications = [item['params'] for item in server.notifications if item.get('method') == 'textDocument/publishDiagnostics'
-                            and item.get('params',{}).get('uri') == catalogue.as_uri()]
-            assert publications and any("'fea_'" in item['message'] for item in publications[-1]['diagnostics']), publications
+            server.wait_notifications(lambda items: any(item.get('method') == 'textDocument/publishDiagnostics'
+                            and item['params']['uri'] == catalogue.as_uri()
+                            and any("'fea_'" in entry['message'] for entry in item['params']['diagnostics']) for item in items))
         finally:
             server.close()
     if staging: staging.cleanup()

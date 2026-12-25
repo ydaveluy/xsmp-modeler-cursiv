@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cursiv/utils/JsonValue.hpp>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -64,7 +65,7 @@ class Inventory {
     _previous = readFileIfPresent(_file);
     if (!_previous) return;
     try {
-      read(::lsp::json::parse(*_previous));
+      read(cursiv::JsonValue::parse(*_previous));
     } catch (const std::exception&) {
       outputs.clear();
       std::cerr << "warning: Ignoring invalid generated-file inventory '"

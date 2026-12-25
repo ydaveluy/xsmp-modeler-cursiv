@@ -104,9 +104,12 @@ public struct Value { field lib.Shared shared }
             watch(outside)
             assert not symbols('lib.OutsideSource')
             assert latest_diagnostics(outside.as_uri()) in (None, [])
+            # Sent last, once the whole build has validated.
+            until(lambda: any(item.get('severity') == 2
+                              for item in latest_diagnostics(warning_source.as_uri()) or []),
+                  'import warnings follow the build')
             assert refreshed(mirror), server.notifications
             assert 'Shared' in content(mirror)
-            assert any(item.get('severity') == 2 for item in latest_diagnostics(warning_source.as_uri()) or [])
             outside_mirror = outside.as_uri().replace('file:', 'xsmp-smp:', 1)
             assert content(outside_mirror) == ''
             # Resolve a filename/id from another workspace folder, not from the

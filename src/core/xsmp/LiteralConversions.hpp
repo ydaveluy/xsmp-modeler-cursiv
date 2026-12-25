@@ -174,7 +174,7 @@ inline constexpr auto quoted =
     [](std::string_view text) -> cursiv::ConversionResult<std::string> {
   const auto written = quoted_text(text);
   if (!written)
-    return cursiv::ConversionResult<std::string>::err(written.error.message);
+    return cursiv::ConversionResult<std::string>::err(written.error);
   return decode(*written.value);
 };
 

@@ -12,6 +12,8 @@ namespace xsmp {
 
 bool registerXsmpServices(cursiv::SharedLspServices& sharedServices) {
   sharedServices.nodeKindProvider = std::make_unique<XsmpNodeKindProvider>();
+  // The outline shows what a reference resolves to, as the size of an array.
+  sharedServices.requestStates.documentSymbol = cursiv::DocumentState::Linked;
   return registerXsmpcatServices(sharedServices)
          && registerXsmpprojectServices(sharedServices)
          && registerXsmpasbServices(sharedServices)

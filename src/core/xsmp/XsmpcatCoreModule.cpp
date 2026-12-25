@@ -29,8 +29,9 @@ void installXsmpcatCoreModule(XsmpcatCoreServices& services) {
 
 std::unique_ptr<XsmpcatCoreServices> createXsmpcatServices(
     XsmpSharedCoreServices& sharedServices, std::string languageId) {
-  auto services = cursiv::makeDefaultCoreServices<XsmpcatCoreServices>(
-      sharedServices, std::move(languageId));
+  auto services = std::make_unique<XsmpcatCoreServices>(sharedServices);
+  services->languageMetaData.languageId = std::move(languageId);
+  cursiv::installDefaultCoreServices(*services);
   installXsmpcatCoreModule(*services);
   return services;
 }

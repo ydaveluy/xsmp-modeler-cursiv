@@ -2,6 +2,7 @@
 
 #include <cursiv/validation/DefaultDocumentValidator.hpp>
 #include <cursiv/validation/ValidationAcceptor.hpp>
+#include <optional>
 #include <xsmp/ast.hpp>
 
 namespace xsmp {
@@ -30,9 +31,9 @@ class XsmpDocumentValidator : public cursiv::DefaultDocumentValidator {
   using DefaultDocumentValidator::DefaultDocumentValidator;
 
  protected:
-  void processLinkingErrors(const cursiv::Document&,
-                            std::vector<cursiv::Diagnostic>&,
-                            const cursiv::CancellationToken&) const override;
+  std::optional<cursiv::Diagnostic> linkingDiagnostic(
+      const cursiv::ReferenceInfo& site, cursiv::LinkingErrorKind why,
+      cursiv::TextRange range) const override;
 };
 
 }  // namespace xsmp

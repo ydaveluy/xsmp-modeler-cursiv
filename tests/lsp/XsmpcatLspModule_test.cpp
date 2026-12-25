@@ -11,18 +11,18 @@
 // The hover shows the doc comment, without a computed-value suffix.
 TEST(XsmpcatLspModule, RendersDocCommentWithoutInventingAComputedValue) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectHover(
-      ws.language("xsmpcat"), {.text = "catalogue c\n"
-                                       "namespace n\n"
-                                       "{\n"
-                                       "  primitive P\n"
-                                       "  struct S\n"
-                                       "  {\n"
-                                       "    /** The answer to everything. */\n"
-                                       "    constant P Ans<|>wer = 42\n"
-                                       "  }\n"
-                                       "}\n",
-                               .hover = "The answer to everything."});
+  cursiv::test::expectHover(ws.language("xsmpcat"),
+                            {.text = "catalogue c\n"
+                                     "namespace n\n"
+                                     "{\n"
+                                     "  primitive P\n"
+                                     "  struct S\n"
+                                     "  {\n"
+                                     "    /** The answer to everything. */\n"
+                                     "    constant P Ans<|>wer = 42\n"
+                                     "  }\n"
+                                     "}\n",
+                             .hover = "The answer to everything."});
 }
 
 // Hovering over a grammar keyword (not an AST declaration) renders the
@@ -31,10 +31,10 @@ TEST(XsmpcatLspModule, RendersDocCommentWithoutInventingAComputedValue) {
 // falling back to cross-reference resolution.
 TEST(XsmpcatLspModule, RendersKeywordDocumentation) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectHover(ws.language("xsmpcat"),
-                                  {.text = "cat<|>alogue c\n",
-                                   .hoverMatches = cursiv::test::contains(
-                                       "Declares a catalogue document.")});
+  cursiv::test::expectHover(ws.language("xsmpcat"),
+                            {.text = "cat<|>alogue c\n",
+                             .hoverMatches = cursiv::test::contains(
+                                 "Declares a catalogue document.")});
 }
 
 // A cross-reference to a real builtin (`Smp.Char8`) whose doc comment has a
@@ -48,7 +48,7 @@ TEST(XsmpcatLspModule, RendersKeywordDocumentation) {
 TEST(XsmpcatLspModule, DescriptionBeforeUuidRendersOnCrossReferenceHover) {
   auto ws = xsmp::xsmpcatWorkspace();
   xsmp::loadXsmpcatBuiltins(ws.shared<xsmp::XsmpSharedServices>());
-  (void)cursiv::test::expectHover(
+  cursiv::test::expectHover(
       ws.language("xsmpcat"),
       {.text = "catalogue c\n"
                "namespace n\n"
@@ -63,17 +63,17 @@ TEST(XsmpcatLspModule, DescriptionBeforeUuidRendersOnCrossReferenceHover) {
 
 TEST(XsmpcatLspModule, RendersStructureKeywordDocumentation) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectHover(ws.language("xsmpcat"),
-                                  {.text = "catalogue c\n"
-                                           "namespace n { str<|>uct S {} }\n",
-                                   .hoverMatches = cursiv::test::contains(
-                                       "Defines a structured value type")});
+  cursiv::test::expectHover(ws.language("xsmpcat"),
+                            {.text = "catalogue c\n"
+                                     "namespace n { str<|>uct S {} }\n",
+                             .hoverMatches = cursiv::test::contains(
+                                 "Defines a structured value type")});
 }
 
 TEST(XsmpcatLspModule, DoesNotInventUndocumentedConstantHovers) {
   auto ws = xsmp::xsmpcatWorkspace();
   xsmp::loadXsmpcatBuiltins(ws.shared());
-  (void)cursiv::test::expectHover(
+  cursiv::test::expectHover(
       ws.language("xsmpcat"),
       {.text = "catalogue c\nnamespace n { struct S { constant Smp.UInt64 "
                "M<|>ax = 18446744073709551615UL } }\n"});
@@ -84,7 +84,7 @@ TEST(XsmpcatLspModule, DoesNotInventUndocumentedConstantHovers) {
 // expected reference occurrence.
 TEST(XsmpcatLspModule, FindReferencesFromDeclaration) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectFindReferences(
+  cursiv::test::expectFindReferences(
       ws.language("xsmpcat"), {
                                   .text = "catalogue c\n"
                                           "namespace n\n"
@@ -101,7 +101,7 @@ TEST(XsmpcatLspModule, FindReferencesFromDeclaration) {
 // `<|>` is placed on the declaration.
 TEST(XsmpcatLspModule, HighlightMarksAllOccurrences) {
   auto ws = xsmp::xsmpcatWorkspace();
-  (void)cursiv::test::expectHighlight(
+  cursiv::test::expectHighlight(
       ws.language("xsmpcat"), {
                                   .text = "catalogue c\n"
                                           "namespace n\n"

@@ -50,9 +50,9 @@ TEST(Contributions, AliasAndOtherKindAreNotIdempotentCanonicalRegistrations) {
                              {"descriptorPath", "candidate.xsmpprofile"},
                              {"handlerPath", "not-needed"},
                              {"apiVersion", "^2.0.0"}}});
-    EXPECT_TRUE(result.object().get("registered").array().empty());
-    ASSERT_EQ(result.object().get("failures").array().size(), 1);
-    EXPECT_EQ(stringAt(result.object().get("failures").array().front().object(),
+    EXPECT_TRUE(result.object().at("registered").array().empty());
+    ASSERT_EQ(result.object().at("failures").array().size(), 1);
+    EXPECT_EQ(stringAt(result.object().at("failures").array().front().object(),
                        "phase"),
               "descriptor");
     EXPECT_EQ(registry.get("alias").kind, "tool");
@@ -97,10 +97,10 @@ TEST(Contributions, NonFileProjectDoesNotDereferenceAnEmptyOutputPath) {
   ASSERT_NE(project, nullptr);
   const auto report =
       xsmp::generateProject(*shared, *project, cursiv::kNoCancel);
-  EXPECT_TRUE(report.object().get("generatedProjects").array().empty());
-  ASSERT_EQ(report.object().get("failures").array().size(), 1);
+  EXPECT_TRUE(report.object().at("generatedProjects").array().empty());
+  ASSERT_EQ(report.object().at("failures").array().size(), 1);
   EXPECT_NE(
-      xsmp::stringAt(report.object().get("failures").array().front().object(),
+      xsmp::stringAt(report.object().at("failures").array().front().object(),
                      "message")
           .find("local file URI"),
       std::string::npos);
@@ -181,7 +181,7 @@ struct GeneratingProject {
   [[nodiscard]] std::string generate() const {
     const auto report =
         xsmp::generateProject(*shared, *project, cursiv::kNoCancel);
-    const auto& failures = report.object().get("failures").array();
+    const auto& failures = report.object().at("failures").array();
     return failures.empty()
                ? std::string{}
                : xsmp::stringAt(failures.front().object(), "message");
@@ -292,7 +292,7 @@ TEST(Contributions, AFailedGenerationKeepsThePreviousFiles) {
   (void)state.directory.write("test-gen/previous.txt", "previous");
   const auto report =
       xsmp::generateProject(*state.shared, *state.project, cursiv::kNoCancel);
-  ASSERT_EQ(report.object().get("failures").array().size(), 1);
+  ASSERT_EQ(report.object().at("failures").array().size(), 1);
   EXPECT_EQ(xsmp::readFile(state.directory.path / "test-gen/previous.txt"),
             "previous");
 }
@@ -323,7 +323,7 @@ TEST(Contributions, AGenerationThatHasStartedGoesToItsEnd) {
   (void)state.directory.write("test-gen/previous.txt", "previous");
   const auto report =
       xsmp::generateProject(*state.shared, *state.project, source.get_token());
-  EXPECT_EQ(report.object().get("generatedProjects").array().size(), 1u);
+  EXPECT_EQ(report.object().at("generatedProjects").array().size(), 1u);
   EXPECT_FALSE(
       std::filesystem::exists(state.directory.path / "test-gen/previous.txt"));
 }
@@ -340,7 +340,7 @@ TEST(Contributions, ASuccessfulGenerationRemovesOnlyWhatItDidNotProduce) {
   (void)state.directory.write("outside/stale.txt", "user file");
   const auto report =
       xsmp::generateProject(*state.shared, *state.project, cursiv::kNoCancel);
-  ASSERT_EQ(report.object().get("generatedProjects").array().size(), 1);
+  ASSERT_EQ(report.object().at("generatedProjects").array().size(), 1);
   EXPECT_EQ(xsmp::readFile(folder / "kept/produced.txt"), "new");
   EXPECT_FALSE(std::filesystem::exists(folder / "stale.txt"));
   EXPECT_FALSE(std::filesystem::exists(folder / "old"));
@@ -376,9 +376,9 @@ TEST(Contributions, NestedSmpErrorsFollowProjectDependencies) {
       EXPECT_EQ(errors.front().first, cursiv::pathToFileUri(broken.string()));
     const auto report =
         xsmp::generateProject(*shared, *project, cursiv::kNoCancel);
-    EXPECT_EQ(report.object().get("generatedProjects").array().size(),
+    EXPECT_EQ(report.object().at("generatedProjects").array().size(),
               dependsOnInner ? 0u : 1u);
-    EXPECT_EQ(report.object().get("skippedProjects").array().size(),
+    EXPECT_EQ(report.object().at("skippedProjects").array().size(),
               dependsOnInner ? 1u : 0u);
   }
 }

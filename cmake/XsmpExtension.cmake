@@ -22,13 +22,8 @@ function(xsmp_add_extension name)
     # `kAstTypeTag`, through the table a load fills.
     target_compile_options(${name}_objects PRIVATE -fPIC -fvisibility=default
       "SHELL:-include ${_support}/wasi-errno.h")
-    set(_shared_memory)
-    if(CURSIV_WASI_THREADS)
-      set(_shared_memory -pthread -Wl,--shared-memory)
-    endif()
     add_custom_command(OUTPUT "${_file}"
-      COMMAND ${CMAKE_CXX_COMPILER} --target=${CMAKE_CXX_COMPILER_TARGET}
-        --sysroot=${CMAKE_SYSROOT} -fPIC -shared -nostdlib ${_shared_memory}
+      COMMAND ${CMAKE_CXX_COMPILER} -fPIC -shared -nostdlib -Wl,--shared-memory
         -Wno-unused-command-line-argument
         -Wl,--experimental-pic,--import-memory,--no-entry
         -Wl,--unresolved-symbols=import-dynamic

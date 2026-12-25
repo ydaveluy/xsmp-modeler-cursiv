@@ -4,7 +4,7 @@
 
 TEST(XsmpasbFormatter, AssemblyFormatterFixture) {
   auto world = xsmp::deploymentWorkspace();
-  (void)cursiv::test::expectFormatting(
+  cursiv::test::expectFormatting(
       world.language("xsmpasb"),
       {.before = xsmp::readFixture("lsp/not-formatted.xsmpasb"),
        .after = xsmp::readFixture("lsp/formatted.xsmpasb")});

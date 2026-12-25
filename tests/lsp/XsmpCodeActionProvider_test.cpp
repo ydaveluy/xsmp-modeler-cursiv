@@ -1,5 +1,6 @@
 #include <cursiv/actions/CodeActionProvider.hpp>
 #include <cursiv/parser/Parser.hpp>
+#include <cursiv/utils/JsonValue.hpp>
 #include <cursiv/validation/DocumentValidator.hpp>
 #include <xsmp/validation/IssueCodes.hpp>
 
@@ -27,14 +28,14 @@ TEST(XsmpCodeActionProvider, MissingUuidFixPreservesExistingDescription) {
       world.language("xsmpcat"),
       "catalogue c\nnamespace n { /** A documented "
       "structure. */ struct S {} }\n");
-  ::lsp::CodeActionParams params;
-  params.textDocument.uri = ::lsp::DocumentUri::parse(result.document->uri);
+  cursiv::lsp::CodeActionParams params;
+  params.textDocument.uri = result.document->uri;
   for (const auto& diagnostic : result.diagnostics)
     if (cursiv::dataCode(diagnostic) == xsmp::MissingUuid) {
-      ::lsp::Diagnostic wire;
+      cursiv::lsp::Diagnostic wire;
       wire.code = std::string(xsmp::MissingUuid);
-      wire.range = cursiv::toLsp(result.document->textDocument().rangeAt(
-          diagnostic.range.begin, diagnostic.range.end));
+      wire.range = result.document->textDocument().rangeAt(
+          diagnostic.range.begin, diagnostic.range.end);
       wire.message = diagnostic.message;
       params.context.diagnostics.push_back(std::move(wire));
     }
@@ -46,7 +47,7 @@ TEST(XsmpCodeActionProvider, MissingUuidFixPreservesExistingDescription) {
   });
   ASSERT_NE(fix, actions.end());
   ASSERT_TRUE(fix->edit && fix->edit->changes);
-  const auto changed = xsmp::applyTextEdits(
+  const auto changed = cursiv::test::applyEdits(
       *result.document, fix->edit->changes->begin()->second);
   EXPECT_NE(changed.find("A documented structure."), std::string::npos);
   EXPECT_NE(changed.find("@uuid "), std::string::npos);
@@ -66,21 +67,21 @@ std::string withMissingUuid(xsmp::TestWorkspace& world,
                             const std::string& text) {
   const auto result =
       cursiv::test::validationHelper(world.language("xsmpcat"), text);
-  ::lsp::CodeActionParams params;
-  params.textDocument.uri = ::lsp::DocumentUri::parse(result.document->uri);
+  cursiv::lsp::CodeActionParams params;
+  params.textDocument.uri = result.document->uri;
   for (const auto& diagnostic : result.diagnostics)
     if (cursiv::dataCode(diagnostic) == xsmp::MissingUuid) {
-      ::lsp::Diagnostic wire;
+      cursiv::lsp::Diagnostic wire;
       wire.code = std::string(xsmp::MissingUuid);
-      wire.range = cursiv::toLsp(result.document->textDocument().rangeAt(
-          diagnostic.range.begin, diagnostic.range.end));
+      wire.range = result.document->textDocument().rangeAt(
+          diagnostic.range.begin, diagnostic.range.end);
       params.context.diagnostics.push_back(std::move(wire));
     }
   const auto actions =
       world.language("xsmpcat").codeActionProvider->getCodeActions(
           *result.document, params, cursiv::kNoCancel);
   if (actions.empty()) return "<no action>";
-  auto changed = xsmp::applyTextEdits(
+  auto changed = cursiv::test::applyEdits(
       *result.document, actions.front().edit->changes->begin()->second);
   // The UUID is new each time.
   const auto tag = changed.find("@uuid ");
@@ -116,16 +117,16 @@ TEST(XsmpCodeActionProvider, SyntaxErrorInAPathOffersNoUnsafe) {
   auto world = makeWorkspace();
   const std::string text = "configuration Demo\n/Root { value = 1i32 }\n";
   const auto document = xsmp::parse(world, "xsmpcfg", text);
-  ::lsp::CodeActionParams params;
-  params.textDocument.uri = ::lsp::DocumentUri::parse(document->uri);
+  cursiv::lsp::CodeActionParams params;
+  params.textDocument.uri = document->uri;
   for (const auto code : {cursiv::kParseRepaired, cursiv::kSyntaxError,
                           cursiv::kConversionError}) {
-    ::lsp::Diagnostic wire;
+    cursiv::lsp::Diagnostic wire;
     wire.message = "Unexpected token";
-    wire.data = ::lsp::LSPObject{{"code", std::string(code)}};
-    wire.range = cursiv::toLsp(document->textDocument().rangeAt(
+    wire.data = cursiv::JsonValue::Object{{"code", std::string(code)}};
+    wire.range = document->textDocument().rangeAt(
         static_cast<cursiv::TextOffset>(text.find("Root")),
-        static_cast<cursiv::TextOffset>(text.find("Root") + 4)));
+        static_cast<cursiv::TextOffset>(text.find("Root") + 4));
     params.context.diagnostics.push_back(std::move(wire));
   }
   EXPECT_TRUE(world.language("xsmpcfg")
@@ -138,13 +139,13 @@ TEST(XsmpCodeActionProvider, InvalidDeploymentPathCanBeMarkedUnsafe) {
   auto world = makeWorkspace();
   const std::string text = "configuration Demo\n/Root { value = 1i32 }\n";
   const auto document = xsmp::parse(world, "xsmpcfg", text);
-  ::lsp::CodeActionParams params;
-  params.textDocument.uri = ::lsp::DocumentUri::parse(document->uri);
-  ::lsp::Diagnostic wire;
+  cursiv::lsp::CodeActionParams params;
+  params.textDocument.uri = document->uri;
+  cursiv::lsp::Diagnostic wire;
   wire.message = "Unknown root";
-  wire.range = cursiv::toLsp(document->textDocument().rangeAt(
+  wire.range = document->textDocument().rangeAt(
       static_cast<cursiv::TextOffset>(text.find("Root")),
-      static_cast<cursiv::TextOffset>(text.find("Root") + 4)));
+      static_cast<cursiv::TextOffset>(text.find("Root") + 4));
   params.context.diagnostics.push_back(std::move(wire));
   auto second = params.context.diagnostics.front();
   second.message = "Another issue on the same path";
@@ -160,7 +161,7 @@ TEST(XsmpCodeActionProvider, InvalidDeploymentPathCanBeMarkedUnsafe) {
   EXPECT_EQ(fix->diagnostics->size(), 2U);
   ASSERT_TRUE(fix->edit && fix->edit->changes);
   const auto changed =
-      xsmp::applyTextEdits(*document, fix->edit->changes->begin()->second);
+      cursiv::test::applyEdits(*document, fix->edit->changes->begin()->second);
   EXPECT_NE(changed.find("unsafe /Root"), std::string::npos);
   EXPECT_TRUE(world.language("xsmpcfg")
                   .parser->parse(changed, cursiv::kNoCancel)

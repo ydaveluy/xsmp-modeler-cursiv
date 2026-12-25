@@ -10,8 +10,8 @@ namespace xsmp {
 class XsmpCodeActionProvider final : public cursiv::DefaultCodeActionProvider {
  protected:
   void appendCodeActions(const cursiv::Document&,
-                         const ::lsp::CodeActionParams&,
-                         std::vector<::lsp::CodeAction>&,
+                         const cursiv::lsp::CodeActionParams&,
+                         std::vector<cursiv::lsp::CodeAction>&,
                          const cursiv::CancellationToken&) const override;
 };
 

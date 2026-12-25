@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cursiv/navigation/DefaultRenameProvider.hpp>
+#include <cursiv/text/Position.hpp>
+#include <cursiv/text/Range.hpp>
 
 namespace xsmp {
 
@@ -10,12 +12,12 @@ namespace xsmp {
 class XsmpprojectRenameProvider final : public cursiv::DefaultRenameProvider {
  public:
   using cursiv::DefaultRenameProvider::DefaultRenameProvider;
-  std::optional<::lsp::Range> prepareRename(
-      const cursiv::Document&, ::lsp::Position,
+  std::optional<cursiv::Range> prepareRename(
+      const cursiv::Document&, cursiv::Position,
       const cursiv::CancellationToken&) const override;
 
-  std::optional<::lsp::WorkspaceEdit> rename(
-      const cursiv::Document&, ::lsp::Position, std::string_view,
+  std::optional<cursiv::lsp::WorkspaceEdit> rename(
+      const cursiv::Document&, cursiv::Position, std::string_view,
       const cursiv::CancellationToken&) const override;
 };
 

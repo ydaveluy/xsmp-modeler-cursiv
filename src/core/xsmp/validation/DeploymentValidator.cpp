@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cursiv/workspace/Document.hpp>
-#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -80,17 +79,14 @@ void DeploymentValidator::checkDocument(const Document& node,
       {name, true}, [&](const auto& d) {
         if (d.type && d.type->derivesFrom(&cursiv::kAstTypeTag<Document>)
             && d.node != &node && d.node)
-          related.push_back({.uri = d.node->getDocument()->uri,
-                             .message = std::string(d.name),
-                             .range = rangeForFeature(*d.node, "name")});
+          related.push_back(accept.relatedInformation(*d.node, d.name));
         return true;
       });
 
   if (!related.empty())
     accept.error(node, "Duplicated Document name.")
         .range(rangeForFeature(node, "name"))
-        .relatedInformation(
-            std::span<const cursiv::DiagnosticRelatedInformation>(related));
+        .relatedInformation(related);
 }
 
 void DeploymentValidator::checkPath(const Path& node,

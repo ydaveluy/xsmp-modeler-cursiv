@@ -2,6 +2,7 @@
 
 #include <cursiv/hierarchy/TypeHierarchyProvider.hpp>
 #include <cursiv/services/CoreServices.hpp>
+#include <cursiv/text/Position.hpp>
 
 namespace xsmp {
 
@@ -12,16 +13,16 @@ class XsmpcatTypeHierarchyProvider final
   explicit XsmpcatTypeHierarchyProvider(const cursiv::CoreServices& services)
       : _core(services) {}
 
-  std::vector<::lsp::TypeHierarchyItem> prepareTypeHierarchy(
-      const cursiv::Document&, ::lsp::Position,
+  std::vector<cursiv::lsp::TypeHierarchyItem> prepareTypeHierarchy(
+      const cursiv::Document&, cursiv::Position,
       const cursiv::CancellationToken&) const override;
 
-  std::vector<::lsp::TypeHierarchyItem> supertypes(
-      const ::lsp::TypeHierarchyItem&,
+  std::vector<cursiv::lsp::TypeHierarchyItem> supertypes(
+      const cursiv::lsp::TypeHierarchyItem&,
       const cursiv::CancellationToken&) const override;
 
-  std::vector<::lsp::TypeHierarchyItem> subtypes(
-      const ::lsp::TypeHierarchyItem&,
+  std::vector<cursiv::lsp::TypeHierarchyItem> subtypes(
+      const cursiv::lsp::TypeHierarchyItem&,
       const cursiv::CancellationToken&) const override;
 
  private:

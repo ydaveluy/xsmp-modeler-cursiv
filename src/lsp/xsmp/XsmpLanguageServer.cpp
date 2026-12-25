@@ -72,10 +72,11 @@ const Project* projectOf(const XsmpSharedServices& shared,
 // document in no project is no failure: the report is then empty.
 Json generateProjects(XsmpSharedServices& shared, std::string_view uri,
                       bool all, const cursiv::CancellationToken& token) {
-  JsonArray generated, skipped, failures;
-  // URIs and names only: the writes below can replace the documents.
-  std::vector<std::pair<std::string, std::string>> targets;
-  (void)shared.workspaceLock->read(
+  // URIs and names only: an edit can replace the documents before their turn.
+  // At the first state where the projects of an edit are known.
+  using Targets = std::vector<std::pair<std::string, std::string>>;
+  const auto targets = shared.workspaceLock->readAt(
+      cursiv::DocumentState::ComputedScopes,
       [&] {
         std::vector<const Project*> projects;
         if (all) {
@@ -87,39 +88,37 @@ Json generateProjects(XsmpSharedServices& shared, std::string_view uri,
           if (const auto* project = projectOf(shared, *selected))
             projects.push_back(project);
         }
+        Targets found;
         for (const auto* project : projects)
-          targets.emplace_back(project->getDocument()->uri,
-                               std::string(project->name));
+          found.emplace_back(project->getDocument()->uri,
+                             std::string(project->name));
+        return found;
       },
       token);
 
-  cursiv::throwIfCancelled(token);
-  for (const auto& [projectUri, projectName] : targets) {
-    // A build allows immediate reads, and nothing is reset after that in the
-    // same write: each project gets a protected write of its own, even for
-    // Generate All.
-    shared.workspaceLock->write(
-        [&](const cursiv::CancellationToken&) {
-          cursiv::throwIfCancelled(token);
-          const auto current = shared.documents->getDocument(projectUri);
+  JsonArray generated, skipped, failures;
+  for (const auto& [projectUri, projectName] : targets.value_or(Targets())) {
+    // A read for each project, to let an edit in between two of them.
+    const auto report = shared.workspaceLock->readAt(
+        projectUri, cursiv::wholeWorkspace(cursiv::DocumentState::Validated),
+        [&](const cursiv::Document& document) -> Json {
           const auto* project =
-              current ? cursiv::ast_cast<Project>(current->parseResult.value)
-                      : nullptr;
-          if (!project) {
-            skipped.emplace_back(
-                JsonObject{{"projectName", projectName}, {"errorCount", 1}});
-            return;
-          }
-          const auto report = generateProject(shared, *project, token);
-          const auto append = [&](std::string_view key, JsonArray& target) {
-            for (const auto& value : report.object().get(key).array())
-              target.push_back(value);
-          };
-          append("generatedProjects", generated);
-          append("skippedProjects", skipped);
-          append("failures", failures);
+              cursiv::ast_cast<Project>(document.parseResult.value);
+          return project ? generateProject(shared, *project, token) : Json();
         },
-        cursiv::WorkspaceLock::WriteMode::Protected);
+        token);
+    if (!report || !report->isObject()) {
+      skipped.emplace_back(
+          JsonObject{{"projectName", projectName}, {"errorCount", 1}});
+      continue;
+    }
+    const auto append = [&](std::string_view key, JsonArray& target) {
+      for (const auto& value : report->object().at(key).array())
+        target.push_back(value);
+    };
+    append("generatedProjects", generated);
+    append("skippedProjects", skipped);
+    append("failures", failures);
   }
 
   return JsonObject{{"generatedProjects", std::move(generated)},
@@ -128,7 +127,8 @@ Json generateProjects(XsmpSharedServices& shared, std::string_view uri,
 }
 
 // Writes the XSMP form of an SMP file; answers with path, kind and warnings.
-Json importSmp(const XsmpSharedServices& shared, const Json& param) {
+Json importSmp(const XsmpSharedServices& shared, const Json& param,
+               const cursiv::CancellationToken& token) {
   if (!param.isObject())
     throw std::invalid_argument(
         "xsmp/importSmpFile expects {uri, outputUri?, force?}");
@@ -138,14 +138,20 @@ Json importSmp(const XsmpSharedServices& shared, const Json& param) {
   if (input.empty())
     throw std::invalid_argument("An SMP source URI is required");
 
-  ImportOptions options;
-  (void)shared.workspaceLock->read(
-      [&] {
-        for (const auto& folder : shared.workspaceManager->workspaceFolders())
-          if (const auto path = cursiv::fileUriToPath(folder.uri))
-            options.searchRoots.emplace_back(*path);
-      },
-      cursiv::kNoCancel);
+  const auto options =
+      shared.workspaceLock
+          ->readAt(
+              cursiv::DocumentState::Changed,
+              [&] {
+                ImportOptions found;
+                for (const auto& folder :
+                     shared.workspaceManager->workspaceFolders())
+                  if (const auto path = cursiv::fileUriToPath(folder.uri))
+                    found.searchRoots.emplace_back(*path);
+                return found;
+              },
+              token)
+          .value();
 
   const auto imported =
       importFile(pathOf(input), output.empty() ? fs::path{} : pathOf(output),
@@ -154,13 +160,14 @@ Json importSmp(const XsmpSharedServices& shared, const Json& param) {
   JsonArray warnings;
   for (const auto& warning : imported.warnings) warnings.emplace_back(warning);
   JsonObject result;
-  result.insert("outputPath", Json(imported.outputPath.string()));
-  result.insert("kind", Json(imported.kind));
-  result.insert("warnings", Json(std::move(warnings)));
+  result["outputPath"] = imported.outputPath.string();
+  result["kind"] = imported.kind;
+  result["warnings"] = std::move(warnings);
   return result;
 }
 
-void createProjectFrom(const XsmpSharedServices& shared, const Json& param) {
+Json createProjectFrom(const XsmpSharedServices& shared, const Json& param,
+                       const cursiv::CancellationToken& token) {
   if (!param.isObject())
     throw std::invalid_argument("A project request is required");
   const auto& request = param.object();
@@ -171,9 +178,15 @@ void createProjectFrom(const XsmpSharedServices& shared, const Json& param) {
   context.selectedToolIds = stringsAt(request, "selectedToolIds");
   if (const auto* values = request.find("promptValues"))
     context.promptValues = *values;
-  (void)shared.workspaceLock->read(
-      [&] { createProject(registry(shared), std::move(context)); },
-      cursiv::kNoCancel);
+  return shared.workspaceLock
+      ->readAt(
+          cursiv::DocumentState::Changed,
+          [&]() -> Json {
+            createProject(registry(shared), std::move(context));
+            return nullptr;
+          },
+          token)
+      .value();
 }
 
 }  // namespace
@@ -213,126 +226,123 @@ void XsmpLanguageServer::registerRequests() {
          });
 
   accept("xsmp/importSmpFile",
-         [this](const Json& param, const cursiv::CancellationToken&) {
-           return importSmp(_shared, param);
+         [this](const Json& param, const cursiv::CancellationToken& token) {
+           return importSmp(_shared, param, token);
          });
 
   accept("xsmp/createProject",
-         [this](const Json& param, const cursiv::CancellationToken&) -> Json {
-           createProjectFrom(_shared, param);
-           return nullptr;
+         [this](const Json& param, const cursiv::CancellationToken& token) {
+           return createProjectFrom(_shared, param, token);
          });
 
   accept("xsmp/getContributionSummaries",
-         [this](const Json& param, const cursiv::CancellationToken&) {
-           Json result;
+         [this](const Json& param, const cursiv::CancellationToken& token) {
            const auto kind = param.isString() ? param.string() : std::string{};
-           (void)_shared.workspaceLock->read(
-               [&] { result = registry(_shared).summaries(kind); },
-               cursiv::kNoCancel);
-           return result;
+           return _shared.workspaceLock
+               ->readAt(
+                   cursiv::DocumentState::Changed,
+                   [&] { return registry(_shared).summaries(kind); }, token)
+               .value();
          });
 
   accept(
       "xsmp/getContributionWizardPrompts",
-      [this](const Json& param, const cursiv::CancellationToken&) {
+      [this](const Json& param, const cursiv::CancellationToken& token) {
         if (!param.isObject())
           throw std::invalid_argument("A wizard prompts request is required");
         const auto& request = param.object();
         const auto tools = stringsAt(request, "selectedToolIds");
-        Json result;
-        (void)_shared.workspaceLock->read(
-            [&] {
-              result = registry(_shared).wizardPrompts(
-                  stringAt(request, "selectedProfileId"), tools);
-            },
-            cursiv::kNoCancel);
-        return result;
+        return _shared.workspaceLock
+            ->readAt(
+                cursiv::DocumentState::Changed,
+                [&] {
+                  return registry(_shared).wizardPrompts(
+                      stringAt(request, "selectedProfileId"), tools);
+                },
+                token)
+            .value();
       });
 
   accept(
       "xsmp/registerContributions",
-      [this](const Json& param, const cursiv::CancellationToken&) {
+      [this](const Json& param, const cursiv::CancellationToken& token) {
         // One entry alone reaches here without its array.
         const auto entries = param.isArray() ? param : Json(JsonArray{param});
         Json report;
-        // Deleting the placeholders builds, which allows immediate reads; a
-        // registration resets every document, so it takes its own write.
-        std::vector<std::string> placeholders;
-        (void)_shared.workspaceLock->read(
-            [&] {
-              placeholders = registry(_shared).placeholders(_shared, entries);
-            },
-            cursiv::kNoCancel);
+        const auto placeholders =
+            _shared.workspaceLock
+                ->readAt(
+                    cursiv::DocumentState::Changed,
+                    [&] {
+                      return registry(_shared).placeholders(_shared, entries);
+                    },
+                    token)
+                .value();
+        // A write of its own: requests read as soon as it builds, and the
+        // registration resets every document.
         if (!placeholders.empty())
-          _shared.workspaceLock->write(
-              [&](const cursiv::CancellationToken&) {
-                const std::vector<std::string_view> deleted(
-                    placeholders.begin(), placeholders.end());
-                _shared.documentBuilder->update({}, deleted, cursiv::kNoCancel);
-              },
-              cursiv::WorkspaceLock::WriteMode::Protected);
-        _shared.workspaceLock->write(
-            [&](const cursiv::CancellationToken&) {
-              report =
-                  registry(_shared).registerManifestEntries(_shared, entries);
-            },
-            cursiv::WorkspaceLock::WriteMode::Protected);
+          _shared.workspaceLock->write([&](const cursiv::CancellationToken&) {
+            const std::vector<std::string_view> deleted(placeholders.begin(),
+                                                        placeholders.end());
+            _shared.documentBuilder->update({}, deleted, cursiv::kNoCancel);
+          });
+        _shared.workspaceLock->write([&](const cursiv::CancellationToken&) {
+          report = registry(_shared).registerManifestEntries(_shared, entries);
+          // A registration that built nothing still ends the build this write
+          // cut.
+          if (_shared.workspaceLock->publishedState()
+              < cursiv::DocumentState::Validated)
+            _shared.documentBuilder->update({}, {}, cursiv::kNoCancel);
+        });
         return report;
       });
 }
 
-::lsp::InitializeResult XsmpLanguageServer::initialize(
-    const ::lsp::InitializeParams& params) {
+cursiv::lsp::InitializeResult XsmpLanguageServer::initialize(
+    const cursiv::lsp::InitializeParams& params) {
   _diagnostics.useContentRefresh(
       params.capabilities.workspace
       && params.capabilities.workspace->textDocumentContent);
 
-  auto result = cursiv::DefaultLanguageServer::initialize(params);
-  // A client reports folder changes only to a server that asks for them.
-  result.capabilities.workspace->workspaceFolders->changeNotifications = true;
-  return result;
+  return cursiv::DefaultLanguageServer::initialize(params);
 }
 
 void XsmpLanguageServer::didChangeWorkspaceFolders(
-    const ::lsp::DidChangeWorkspaceFoldersParams& params) {
-  _shared.workspaceLock->write(
-      [&](const cursiv::CancellationToken& token) {
-        std::vector<cursiv::WorkspaceFolder> folders(
-            _shared.workspaceManager->workspaceFolders().begin(),
-            _shared.workspaceManager->workspaceFolders().end());
+    const cursiv::lsp::DidChangeWorkspaceFoldersParams& params) {
+  _shared.workspaceLock->write([&](const cursiv::CancellationToken& token) {
+    std::vector<cursiv::WorkspaceFolder> folders(
+        _shared.workspaceManager->workspaceFolders().begin(),
+        _shared.workspaceManager->workspaceFolders().end());
 
-        for (const auto& removed : params.event.removed)
-          std::erase_if(folders, [&](const auto& folder) {
-            return folder.uri == removed.uri.toString();
-          });
-        for (const auto& added : params.event.added)
-          if (std::ranges::none_of(folders, [&](const auto& folder) {
-                return folder.uri == added.uri.toString();
-              }))
-            folders.push_back(
-                {.uri = added.uri.toString(), .name = added.name});
+    for (const auto& removed : params.event.removed)
+      std::erase_if(folders, [&](const auto& folder) {
+        return folder.uri == removed.uri;
+      });
+    for (const auto& added : params.event.added)
+      if (std::ranges::none_of(folders, [&](const auto& folder) {
+            return folder.uri == added.uri;
+          }))
+        folders.push_back({.uri = added.uri, .name = added.name});
 
-        // The XSMP workspace manager stages folder removals and mirror changes
-        // before a single build, preserving buffers and the workspace lock
-        // boundary.
-        _shared.projectManager->contributionsChanged();
-        _shared.workspaceManager->initializeWorkspace(folders, token);
-      },
-      cursiv::WorkspaceLock::WriteMode::Protected);
+    // The XSMP workspace manager stages folder removals and mirror changes
+    // before a single build, preserving buffers and the workspace lock
+    // boundary.
+    _shared.projectManager->contributionsChanged();
+    _shared.workspaceManager->initializeWorkspace(folders, token);
+  });
 }
 
 // The document builder refreshes the mirrors on any change that can move them.
 // A deleted SMP file is the exception: no document stands for it, so the
 // deletion would reach the builder empty. Its mirror does.
 void XsmpLanguageServer::didChangeWatchedFiles(
-    const ::lsp::DidChangeWatchedFilesParams& params) {
+    const cursiv::lsp::DidChangeWatchedFilesParams& params) {
   auto expanded = params;
   for (const auto& change : params.changes)
-    if (const auto uri = change.uri.toString();
-        change.type == ::lsp::FileChangeType::Deleted && isSmpFile(uri))
+    if (const auto& uri = change.uri;
+        change.type == cursiv::lsp::FileChangeType::Deleted && isSmpFile(uri))
       expanded.changes.push_back(
-          {.uri = ::lsp::Uri::parse(smpMirrorUri(uri)), .type = change.type});
+          {.uri = smpMirrorUri(uri), .type = change.type});
 
   cursiv::DefaultLanguageServer::didChangeWatchedFiles(expanded);
 }

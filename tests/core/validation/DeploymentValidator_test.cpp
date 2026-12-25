@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cursiv/utils/JsonValue.hpp>
 #include <cursiv/workspace/Document.hpp>
 #include <cursiv/workspace/DocumentBuilder.hpp>
 #include <cursiv/workspace/Documents.hpp>
@@ -17,7 +18,7 @@ namespace {
 using namespace xsmp;
 
 const Json& contracts() {
-  static const auto value = ::lsp::json::parse(
+  static const auto value = cursiv::JsonValue::parse(
       readText(std::filesystem::path(XSMP_FIXTURES_DIR)
                / "core/deployment-diagnostic-contracts.json"));
   return value;
@@ -37,21 +38,20 @@ Json diagnostic(const cursiv::Diagnostic& issue,
                    {"message", issue.message},
                    {"range", range(document, issue.range)}};
   const auto& details = issue.details.read();
-  if (details.data)
-    value.insert("data", ::lsp::json::parse(details.data->toJsonString()));
+  if (details.data) value["data"] = *details.data;
   const auto* payloadCode = issue.dataField(cursiv::kDataCode);
   if (issue.code
       && !(payloadCode && payloadCode->isString() && issue.code->isString()
            && issue.code->string() == payloadCode->string()))
-    std::visit([&](const auto& code) { value.insert("code", code); },
+    std::visit([&](const auto& code) { value["code"] = code; },
                issue.code->value);
   if (details.codeDescription)
-    value.insert("codeDescription", *details.codeDescription);
+    value["codeDescription"] = *details.codeDescription;
   if (!details.tags.empty()) {
     JsonArray tags;
     for (const auto tag : details.tags)
       tags.emplace_back(static_cast<int>(tag));
-    value.insert("tags", std::move(tags));
+    value["tags"] = std::move(tags);
   }
   if (!details.relatedInformation.empty()) {
     JsonArray related;
@@ -62,7 +62,7 @@ Json diagnostic(const cursiv::Diagnostic& issue,
                      {"message", item.message},
                      {"range", range(other ? *other : document, item.range)}});
     }
-    value.insert("relatedInformation", std::move(related));
+    value["relatedInformation"] = std::move(related);
   }
   return value;
 }
@@ -82,9 +82,9 @@ TEST_P(DeploymentValidatorDiagnostics, MatchesTheFullDiagnosticContract) {
   const auto& scenario = xsmp::deploymentCases()[GetParam()];
   SCOPED_TRACE(scenario.lang + ": " + scenario.name);
   const auto& golden =
-      contracts().object().get("cases").array()[GetParam()].object();
-  ASSERT_EQ(golden.get("index").integer(), GetParam());
-  ASSERT_EQ(golden.get("name").string(), scenario.name);
+      contracts().object().at("cases").array()[GetParam()].object();
+  ASSERT_EQ(golden.at("index").integer(), GetParam());
+  ASSERT_EQ(golden.at("name").string(), scenario.name);
   auto shared = xsmp::createXsmpSharedServices();
   xsmp::registerLanguages(*shared);
   std::vector<cursiv::Document*> documents;
@@ -99,7 +99,7 @@ TEST_P(DeploymentValidatorDiagnostics, MatchesTheFullDiagnosticContract) {
   documents.push_back(target.get());
   shared->documentBuilder->build(documents, cursiv::kNoCancel);
   ASSERT_TRUE(target->parseResult.accepted);
-  auto expected = golden.get("diagnostics").array();
+  auto expected = golden.at("diagnostics").array();
   JsonArray actual;
   for (const auto& issue : target->diagnostics)
     actual.push_back(diagnostic(issue, *target, *shared));
@@ -108,7 +108,7 @@ TEST_P(DeploymentValidatorDiagnostics, MatchesTheFullDiagnosticContract) {
   for (const auto& item : actual) {
     const auto found = std::ranges::find(expected, item);
     ASSERT_NE(found, expected.end())
-        << "Unexpected diagnostic: " << ::lsp::json::stringify(item);
+        << "Unexpected diagnostic: " << item.toJsonString();
     expected.erase(found);
   }
   EXPECT_TRUE(expected.empty());

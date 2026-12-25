@@ -26,7 +26,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 4
         }
       }
     },
@@ -56,7 +56,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 4
         }
       }
     },
@@ -64,7 +64,7 @@
       "name": "xsmpcat:4:False:False",
       "language": "xsmpcat",
       "before": "/**\n * Catalogue Test\n * \n */\n    catalogue    catalogue\n\n\n    /** element that does not start with a letter */\n    namespace    ns\n {\n    \n/** @uuid ab0a7c41-a2c6-402e-a008-c25495479f73 */\n    @   SimpleArray    (true   )\n    public     array    AnArray    =    Bool   [ 4   + 5    -3]\n\n\n    /** \n     * @uuid 457a8f9b-fdde-4af5-b95e-d2879a6b8502\n     */\n     protected     attribute   Bool    AnAttribute     =  false\n\n\n    /** @uuid 60911584-10fc-49d6-945e-d27a8e9ba1b3 */\n   abstract   private    class    AClass    extends AClass\n    {\n        private    association    Bool   asso\n      protected  constant    Int32    Cst     =   {. x   =42* -5,1,1+-1}\n     public    def   void    voidOp    (   )\n     protected def Bool  returnName anOp(in    Bool p    =true    , in Bool p2=   false)\nfield Bool    aField =   false     ||true &&(true)\n     property Bool aProperty get throws A   ,B set   throws A   ,   C    ->aField\n    }\n\n\n\n    /** @uuid 7e0af47c-0c14-4365-9c5f-a532874d282c */\n    event EventType  extends  Char8\n    \n\n    \n    /** @uuid ef098f86-1778-41c4-9438-79e21f56cf64 */\n    enum MyEnum    {\n     L1    =    0}\n\n    /** @uuid 80043e07-e0d1-40c1-92ac-7d547e75c87a */\n   abstract    protected   model    MyModel\n    {\n        container    MyModel   [  0   ... *  ]    ctn\n        reference    IComponent   [  5 ]    ref\n        entrypoint    ep\n        eventsink   EventType  esi\n        eventsource   EventType  eso\n    }\n    \n    /** @uuid 08aaf20f-a684-45d7-87d4-0e8cc4ade2f8 */\n    struct    MyStruct\n    {\n        \n    }\n\n    \n    /** @uuid a0a9b46d-c521-4cb6-982e-5f45ba5c4d7a */\n    integer     MyInt    extends    Int32   in    0    ...42\n\n\n/** @uuid ac1c88fe-e5fc-4e16-b47e-b7124238fb83 */\nfloat    MyFloat    extends    Float32   in   0   <.<5/3.1\n\n/** @uuid fe017ee6-93b3-4876-b1f9-699f73fcd900 */\nstring    MyStr   [ 4   +5  ]\n\n/** @uuid 36f30717-fa90-4809-8dca-7454a4485823 */\n   using    VRef    =   Bool   *\n\n\n\n/** @uuid a5a5d6a2-5af1-4019-8ba6-724e2d97d374 */\ninterface    MyInter    extends IAggregate   , ICollection \n{\n    \n}\n\n\n    /** \n     * @type native_type\n     * @location native_location\n     * @namespace native_namespace\n     * @uuid cf6efcd7-aa8e-4d0b-bdf5-a4fcb205e90c\n     */\n    native NativeType\n\n\n/** @uuid a10c5dbd-bba3-4e23-ae83-6798319c7d06 */\n   exception    AnException \n{\n    \n}\n\n\n    /** @uuid 8d1bf2ef-5665-4076-a555-477288e608d9 */\nservice   AService{\n\n}\n    primitive     UInt64\n          } // namespace Expressions\n\n\n",
-      "after": "/**\n * Catalogue Test\n * \n */\ncatalogue catalogue\n\n\n/** element that does not start with a letter */\nnamespace ns\n{\n    \n\t/** @uuid ab0a7c41-a2c6-402e-a008-c25495479f73 */\n\t@SimpleArray(true)\n\tpublic array AnArray = Bool[4 + 5 - 3]\n\n\n    /** \n     * @uuid 457a8f9b-fdde-4af5-b95e-d2879a6b8502\n     */\n\tprotected attribute Bool AnAttribute = false\n\n\n    /** @uuid 60911584-10fc-49d6-945e-d27a8e9ba1b3 */\n\tabstract private class AClass extends AClass\n\t{\n\t\tprivate association Bool asso\n\t\tprotected constant Int32 Cst = { .x = 42 * -5, 1, 1 + -1 }\n\t\tpublic def void voidOp()\n\t\tprotected def Bool returnName anOp(in Bool p = true, in Bool p2 = false)\n\t\tfield Bool aField = false || true && (true)\n\t\tproperty Bool aProperty get throws A, B set throws A, C -> aField\n\t}\n\n\n\n    /** @uuid 7e0af47c-0c14-4365-9c5f-a532874d282c */\n\tevent EventType extends Char8\n    \n\n    \n    /** @uuid ef098f86-1778-41c4-9438-79e21f56cf64 */\n\tenum MyEnum\n\t{\n\t\tL1 = 0\n\t}\n\n    /** @uuid 80043e07-e0d1-40c1-92ac-7d547e75c87a */\n\tabstract protected model MyModel\n\t{\n\t\tcontainer MyModel[0 ... *] ctn\n\t\treference IComponent[5] ref\n\t\tentrypoint ep\n\t\teventsink EventType esi\n\t\teventsource EventType eso\n\t}\n    \n    /** @uuid 08aaf20f-a684-45d7-87d4-0e8cc4ade2f8 */\n\tstruct MyStruct\n\t{\n\t}\n\n    \n    /** @uuid a0a9b46d-c521-4cb6-982e-5f45ba5c4d7a */\n\tinteger MyInt extends Int32 in 0 ... 42\n\n\n\t/** @uuid ac1c88fe-e5fc-4e16-b47e-b7124238fb83 */\n\tfloat MyFloat extends Float32 in 0 <.< 5 / 3.1\n\n\t/** @uuid fe017ee6-93b3-4876-b1f9-699f73fcd900 */\n\tstring MyStr[4 + 5]\n\n\t/** @uuid 36f30717-fa90-4809-8dca-7454a4485823 */\n\tusing VRef = Bool*\n\n\n\n\t/** @uuid a5a5d6a2-5af1-4019-8ba6-724e2d97d374 */\n\tinterface MyInter extends IAggregate, ICollection\n\t{\n\t}\n\n\n    /** \n     * @type native_type\n     * @location native_location\n     * @namespace native_namespace\n     * @uuid cf6efcd7-aa8e-4d0b-bdf5-a4fcb205e90c\n     */\n\tnative NativeType\n\n\n\t/** @uuid a10c5dbd-bba3-4e23-ae83-6798319c7d06 */\n\texception AnException\n\t{\n\t}\n\n\n    /** @uuid 8d1bf2ef-5665-4076-a555-477288e608d9 */\n\tservice AService\n\t{\n\t}\n\tprimitive UInt64\n} // namespace Expressions\n\n\n",
+      "after": "/**\n * Catalogue Test\n * \n */\ncatalogue catalogue\n\n\n/** element that does not start with a letter */\nnamespace ns\n{\n    \n\t/** @uuid ab0a7c41-a2c6-402e-a008-c25495479f73 */\n\t@SimpleArray(true)\n\tpublic array AnArray = Bool[4 + 5 - 3]\n\n\n\t/** \n\t * @uuid 457a8f9b-fdde-4af5-b95e-d2879a6b8502\n\t */\n\tprotected attribute Bool AnAttribute = false\n\n\n\t/** @uuid 60911584-10fc-49d6-945e-d27a8e9ba1b3 */\n\tabstract private class AClass extends AClass\n\t{\n\t\tprivate association Bool asso\n\t\tprotected constant Int32 Cst = { .x = 42 * -5, 1, 1 + -1 }\n\t\tpublic def void voidOp()\n\t\tprotected def Bool returnName anOp(in Bool p = true, in Bool p2 = false)\n\t\tfield Bool aField = false || true && (true)\n\t\tproperty Bool aProperty get throws A, B set throws A, C -> aField\n\t}\n\n\n\n\t/** @uuid 7e0af47c-0c14-4365-9c5f-a532874d282c */\n\tevent EventType extends Char8\n    \n\n    \n\t/** @uuid ef098f86-1778-41c4-9438-79e21f56cf64 */\n\tenum MyEnum\n\t{\n\t\tL1 = 0\n\t}\n\n\t/** @uuid 80043e07-e0d1-40c1-92ac-7d547e75c87a */\n\tabstract protected model MyModel\n\t{\n\t\tcontainer MyModel[0 ... *] ctn\n\t\treference IComponent[5] ref\n\t\tentrypoint ep\n\t\teventsink EventType esi\n\t\teventsource EventType eso\n\t}\n    \n\t/** @uuid 08aaf20f-a684-45d7-87d4-0e8cc4ade2f8 */\n\tstruct MyStruct\n\t{\n\t}\n\n    \n\t/** @uuid a0a9b46d-c521-4cb6-982e-5f45ba5c4d7a */\n\tinteger MyInt extends Int32 in 0 ... 42\n\n\n\t/** @uuid ac1c88fe-e5fc-4e16-b47e-b7124238fb83 */\n\tfloat MyFloat extends Float32 in 0 <.< 5 / 3.1\n\n\t/** @uuid fe017ee6-93b3-4876-b1f9-699f73fcd900 */\n\tstring MyStr[4 + 5]\n\n\t/** @uuid 36f30717-fa90-4809-8dca-7454a4485823 */\n\tusing VRef = Bool*\n\n\n\n\t/** @uuid a5a5d6a2-5af1-4019-8ba6-724e2d97d374 */\n\tinterface MyInter extends IAggregate, ICollection\n\t{\n\t}\n\n\n\t/** \n\t * @type native_type\n\t * @location native_location\n\t * @namespace native_namespace\n\t * @uuid cf6efcd7-aa8e-4d0b-bdf5-a4fcb205e90c\n\t */\n\tnative NativeType\n\n\n\t/** @uuid a10c5dbd-bba3-4e23-ae83-6798319c7d06 */\n\texception AnException\n\t{\n\t}\n\n\n\t/** @uuid 8d1bf2ef-5665-4076-a555-477288e608d9 */\n\tservice AService\n\t{\n\t}\n\tprimitive UInt64\n} // namespace Expressions\n\n\n",
       "options": {
         "tabSize": 4,
         "insertSpaces": false
@@ -86,7 +86,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 4
         }
       }
     },
@@ -116,7 +116,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 19
         }
       }
     },
@@ -146,7 +146,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 19
         }
       }
     },
@@ -176,7 +176,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 19
         }
       }
     },
@@ -206,7 +206,7 @@
         },
         "end": {
           "line": 9,
-          "character": 0
+          "character": 1
         }
       }
     },
@@ -236,7 +236,7 @@
         },
         "end": {
           "line": 9,
-          "character": 0
+          "character": 1
         }
       }
     },
@@ -266,7 +266,7 @@
         },
         "end": {
           "line": 9,
-          "character": 0
+          "character": 1
         }
       }
     },
@@ -296,7 +296,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 1
         }
       }
     },
@@ -326,7 +326,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 1
         }
       }
     },
@@ -356,7 +356,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 1
         }
       }
     },
@@ -386,7 +386,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 23
         }
       }
     },
@@ -416,7 +416,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 23
         }
       }
     },
@@ -446,7 +446,7 @@
         },
         "end": {
           "line": 10,
-          "character": 0
+          "character": 23
         }
       }
     },
@@ -476,7 +476,7 @@
         },
         "end": {
           "line": 3,
-          "character": 0
+          "character": 12
         }
       }
     },
@@ -506,7 +506,7 @@
         },
         "end": {
           "line": 3,
-          "character": 0
+          "character": 12
         }
       }
     },
@@ -536,7 +536,7 @@
         },
         "end": {
           "line": 3,
-          "character": 0
+          "character": 12
         }
       }
     }

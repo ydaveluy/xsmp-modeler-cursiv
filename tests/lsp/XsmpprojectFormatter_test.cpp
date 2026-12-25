@@ -10,7 +10,7 @@
 // argument (extra spaces collapse).
 TEST(XsmpprojectFormatter, CollapsesKeywordSpacing) {
   auto ws = xsmp::xsmpprojectWorkspace();
-  (void)cursiv::test::expectFormatting(
+  cursiv::test::expectFormatting(
       ws.language("xsmpproject"),
       {.before = "project 'P'\ndependency   'Q'\nsource  'src'\n",
        .after = "project 'P'\ndependency 'Q'\nsource 'src'\n",
@@ -21,7 +21,7 @@ TEST(XsmpprojectFormatter, CollapsesKeywordSpacing) {
 // its own line (Formatting.newLine on every keyword).
 TEST(XsmpprojectFormatter, SplitsElementsOntoOwnLines) {
   auto ws = xsmp::xsmpprojectWorkspace();
-  (void)cursiv::test::expectFormatting(
+  cursiv::test::expectFormatting(
       ws.language("xsmpproject"),
       {.before = "project 'P' dependency 'Q'\n",
        .after = "project 'P'\ndependency 'Q'\n",

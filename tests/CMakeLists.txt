@@ -1,18 +1,18 @@
 if(NOT TARGET GTest::gtest)
   FetchContent_Declare(googletest GIT_REPOSITORY https://github.com/google/googletest.git GIT_TAG v1.17.0)
+  set(INSTALL_GTEST OFF)
   FetchContent_MakeAvailable(googletest)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   # WASI has no mkstemp; these tests do not capture process-wide streams.
-  target_compile_definitions(gtest PUBLIC GTEST_HAS_STREAM_REDIRECTION=0)
+  target_compile_definitions(gtest PUBLIC GTEST_HAS_STREAM_REDIRECTION=0
+    PRIVATE _WASI_EMULATED_SIGNAL)
+  target_link_libraries(gtest PUBLIC cursivWasi wasi-emulated-signal)
 endif()
 file(GLOB_RECURSE _tests CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tests/*.cpp")
 list(FILTER _tests EXCLUDE REGEX "/fixtures/")
 list(FILTER _tests EXCLUDE REGEX "/support/TestContribution")
 add_executable(xsmp_tests ${_tests})
-if(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-  target_link_options(xsmp_tests PRIVATE --no-wasm-opt)
-endif()
 target_include_directories(xsmp_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(xsmp_tests PRIVATE xsmpLsp xsmpTasMdk cursiv::test GTest::gtest pugixml::pugixml)
 xsmp_add_extension(xsmp-test-plugin

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cursiv/text/TextEdit.hpp>
+#include <cursiv/utils/JsonValue.hpp>
 #include <string_view>
 #include <xsmp/Contributions.hpp>
 #include <xsmp/Json.hpp>
@@ -14,67 +16,63 @@
 // choice offers the `project` keyword.
 TEST(XsmpprojectCompletionProvider, TopLevelKeyword) {
   auto ws = xsmp::xsmpprojectWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpproject"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "pro<|>",
           .assertion =
-              [](const ::lsp::CompletionList& completion) {
-                EXPECT_TRUE(xsmp::hasLabel(completion, "Project"));
+              [](const cursiv::lsp::CompletionList& completion) {
+                EXPECT_TRUE(cursiv::test::offers(completion, "Project"));
               },
-          .parseOptions = xsmp::documentAt("file:///test/0/xsmp.project"),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt("file:///test/0/xsmp.project")});
 }
 
 // Element keyword completion inside the project body offers `dependency`.
 TEST(XsmpprojectCompletionProvider, ProjectBodyOffersElementKeywords) {
   auto ws = xsmp::xsmpprojectWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpproject"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "project 'P'\nsource 'src'\n<|>",
           .assertion =
-              [](const ::lsp::CompletionList& completion) {
-                EXPECT_TRUE(
-                    xsmp::hasLabel(completion, "dependency '<project-name>'"));
+              [](const cursiv::lsp::CompletionList& completion) {
+                EXPECT_TRUE(cursiv::test::offers(
+                    completion, "dependency '<project-name>'"));
               },
-          .parseOptions = xsmp::documentAt("file:///test/1/xsmp.project"),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt("file:///test/1/xsmp.project")});
 }
 
 // Root keyword completion is filtered by the file kind: an `xsmp.project` file
 // offers `project` but not `profile`/`tool`.
 TEST(XsmpprojectCompletionProvider, RootKeywordFilteredForProjectFile) {
   auto ws = xsmp::xsmpprojectWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpproject"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "<|>",
           .assertion =
-              [](const ::lsp::CompletionList& completion) {
-                EXPECT_TRUE(xsmp::hasLabel(completion, "Project"));
-                EXPECT_FALSE(xsmp::hasLabel(completion, "profile"));
-                EXPECT_FALSE(xsmp::hasLabel(completion, "tool"));
+              [](const cursiv::lsp::CompletionList& completion) {
+                EXPECT_TRUE(cursiv::test::offers(completion, "Project"));
+                EXPECT_FALSE(cursiv::test::offers(completion, "profile"));
+                EXPECT_FALSE(cursiv::test::offers(completion, "tool"));
               },
-          .parseOptions = xsmp::documentAt("file:///p/xsmp.project"),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt("file:///p/xsmp.project")});
 }
 
 // … and a `.xsmpprofile` file offers `profile` but not `project`/`tool`.
 TEST(XsmpprojectCompletionProvider, RootKeywordFilteredForProfileFile) {
   auto ws = xsmp::xsmpprojectWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpproject"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "<|>",
           .assertion =
-              [](const ::lsp::CompletionList& completion) {
-                EXPECT_TRUE(xsmp::hasLabel(completion, "Profile"));
-                EXPECT_FALSE(xsmp::hasLabel(completion, "project"));
-                EXPECT_FALSE(xsmp::hasLabel(completion, "tool"));
+              [](const cursiv::lsp::CompletionList& completion) {
+                EXPECT_TRUE(cursiv::test::offers(completion, "Profile"));
+                EXPECT_FALSE(cursiv::test::offers(completion, "project"));
+                EXPECT_FALSE(cursiv::test::offers(completion, "tool"));
               },
-          .parseOptions = xsmp::documentAt("file:///p/sdk.xsmpprofile"),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt("file:///p/sdk.xsmpprofile")});
 }
 
 // Reference completion inserts the quoted name (the grammar's STRING terminal),
@@ -85,13 +83,13 @@ TEST(XsmpprojectCompletionProvider, ReferenceCandidatesAreQuoted) {
   // reference has a candidate.
   xsmp::parse(ws, "xsmpproject", "profile 'xsmp-sdk'\n",
               "file:///p/sdk.xsmpprofile");
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpproject"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "project 'P'\nprofile <|>",
           .assertion =
-              [](const ::lsp::CompletionList& completion) {
-                const ::lsp::CompletionItem* item = nullptr;
+              [](const cursiv::lsp::CompletionList& completion) {
+                const cursiv::lsp::CompletionItem* item = nullptr;
                 for (const auto& candidate : completion.items) {
                   if (candidate.label == "xsmp-sdk") {
                     item = &candidate;
@@ -99,25 +97,24 @@ TEST(XsmpprojectCompletionProvider, ReferenceCandidatesAreQuoted) {
                 }
                 ASSERT_NE(item, nullptr);
                 ASSERT_TRUE(item->textEdit.has_value());
-                EXPECT_EQ(std::get<::lsp::TextEdit>(*item->textEdit).newText,
+                EXPECT_EQ(std::get<cursiv::TextEdit>(*item->textEdit).newText,
                           "'xsmp-sdk'");
                 ASSERT_TRUE(item->detail.has_value());
                 EXPECT_EQ(*item->detail, "Activated XSMP profile.");
               },
-          .parseOptions = xsmp::documentAt("file:///p/xsmp.project"),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt("file:///p/xsmp.project")});
 }
 
 // Top-level keywords are offered as snippets with placeholders (snippet-only).
 TEST(XsmpprojectCompletionProvider, KeywordSnippet) {
   auto ws = xsmp::xsmpprojectWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpproject"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "pro<|>",
           .assertion =
-              [](const ::lsp::CompletionList& completion) {
-                const ::lsp::CompletionItem* item = nullptr;
+              [](const cursiv::lsp::CompletionList& completion) {
+                const cursiv::lsp::CompletionItem* item = nullptr;
                 for (const auto& candidate : completion.items) {
                   if (candidate.label == "Project") {
                     item = &candidate;
@@ -126,30 +123,28 @@ TEST(XsmpprojectCompletionProvider, KeywordSnippet) {
                 ASSERT_NE(item, nullptr);
                 ASSERT_TRUE(item->insertTextFormat.has_value());
                 EXPECT_EQ(*item->insertTextFormat,
-                          ::lsp::InsertTextFormat::Snippet);
+                          cursiv::lsp::InsertTextFormat::Snippet);
                 ASSERT_TRUE(item->textEdit.has_value());
-                EXPECT_NE(std::get<::lsp::TextEdit>(*item->textEdit)
+                EXPECT_NE(std::get<cursiv::TextEdit>(*item->textEdit)
                               .newText.find("${1:MissionDemo}"),
                           std::string::npos);
               },
-          .parseOptions = xsmp::documentAt("file:///p/xsmp.project"),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt("file:///p/xsmp.project")});
 }
 
 // After `using`, the supported SMP standard revisions are offered as values.
 TEST(XsmpprojectCompletionProvider, StandardValues) {
   auto ws = xsmp::xsmpprojectWorkspace();
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       ws.language("xsmpproject"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "project 'P' using <|>",
           .assertion =
-              [](const ::lsp::CompletionList& completion) {
-                EXPECT_TRUE(xsmp::hasLabel(completion, "ECSS_SMP_2020"));
-                EXPECT_TRUE(xsmp::hasLabel(completion, "ECSS_SMP_2025"));
+              [](const cursiv::lsp::CompletionList& completion) {
+                EXPECT_TRUE(cursiv::test::offers(completion, "ECSS_SMP_2020"));
+                EXPECT_TRUE(cursiv::test::offers(completion, "ECSS_SMP_2025"));
               },
-          .parseOptions = xsmp::documentAt("file:///p/xsmp.project"),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt("file:///p/xsmp.project")});
 }
 
 TEST(XsmpprojectCompletionProvider,
@@ -163,17 +158,16 @@ TEST(XsmpprojectCompletionProvider,
            "project 'P' us<|>ing",
        }) {
     SCOPED_TRACE(text);
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpproject"),
         cursiv::test::ExpectedCompletionCallback{
             .text = text,
             .assertion =
                 [](const auto& list) {
-                  EXPECT_FALSE(xsmp::hasLabel(list, "ECSS_SMP_2020"));
-                  EXPECT_FALSE(xsmp::hasLabel(list, "ECSS_SMP_2025"));
+                  EXPECT_FALSE(cursiv::test::offers(list, "ECSS_SMP_2020"));
+                  EXPECT_FALSE(cursiv::test::offers(list, "ECSS_SMP_2025"));
                 },
-            .parseOptions = xsmp::documentAt("file:///p/xsmp.project"),
-            .disposeAfterCheck = true});
+            .parseOptions = xsmp::documentAt("file:///p/xsmp.project")});
   }
 }
 
@@ -188,33 +182,32 @@ TEST(XsmpprojectCompletionProvider,
            "project 'P' using 'EC<|>'",
        }) {
     SCOPED_TRACE(text);
-    ::lsp::CompletionList list;
+    cursiv::lsp::CompletionList list;
     std::shared_ptr<cursiv::Document> document;
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpproject"),
         cursiv::test::ExpectedCompletionCallback{
             .text = text,
             .assertion =
-                [&](const ::lsp::CompletionList& answer) {
+                [&](const cursiv::lsp::CompletionList& answer) {
                   list = answer;
                   document = world.shared().documents->getDocument(
                       "file:///p/xsmp.project");
                 },
-            .parseOptions = xsmp::documentAt("file:///p/xsmp.project"),
-            .disposeAfterCheck = true});
+            .parseOptions = xsmp::documentAt("file:///p/xsmp.project")});
     ASSERT_TRUE(document);
-    EXPECT_TRUE(xsmp::hasLabel(list, "ECSS_SMP_2020"));
+    EXPECT_TRUE(cursiv::test::offers(list, "ECSS_SMP_2020"));
     const auto standard = std::ranges::find_if(
         list.items,
         [](const auto& item) { return item.label == "ECSS_SMP_2025"; });
     ASSERT_NE(standard, list.items.end());
-    EXPECT_EQ(standard->kind, ::lsp::CompletionItemKind::Value);
+    EXPECT_EQ(standard->kind, cursiv::lsp::CompletionItemKind::Value);
     EXPECT_EQ(standard->filterText, "'ECSS_SMP_2025'");
     EXPECT_EQ(standard->sortText, "2000_ECSS_SMP_2025");
     ASSERT_TRUE(standard->textEdit);
-    const auto edit = std::get<::lsp::TextEdit>(*standard->textEdit);
+    const auto edit = std::get<cursiv::TextEdit>(*standard->textEdit);
     EXPECT_EQ(edit.newText, "'ECSS_SMP_2025'");
-    const auto completed = xsmp::applyTextEdits(*document, {edit});
+    const auto completed = cursiv::test::applyEdits(*document, {&edit, 1});
     EXPECT_NE(completed.find("'ECSS_SMP_2025'"), std::string::npos)
         << completed;
     EXPECT_EQ(completed.find("'EC"), completed.rfind("'EC"));
@@ -227,27 +220,26 @@ TEST(XsmpprojectCompletionProvider, ReferenceWritesAQuotedName) {
   auto world = xsmp::xsmpprojectWorkspace();
   (void)xsmp::parse(world, "xsmpproject", "project 'alpha'\n",
                     "file:///alpha/xsmp.project");
-  ::lsp::CompletionList list;
+  cursiv::lsp::CompletionList list;
   std::shared_ptr<cursiv::Document> document;
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpproject"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "project 'P'\ndependency <|>",
           .assertion =
-              [&](const ::lsp::CompletionList& answer) {
+              [&](const cursiv::lsp::CompletionList& answer) {
                 list = answer;
                 document = world.shared().documents->getDocument(
                     "file:///p/xsmp.project");
               },
-          .parseOptions = xsmp::documentAt("file:///p/xsmp.project"),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt("file:///p/xsmp.project")});
   ASSERT_TRUE(document);
   const auto item = std::ranges::find_if(
       list.items, [](const auto& it) { return it.label == "alpha"; });
   ASSERT_NE(item, list.items.end());
   EXPECT_EQ(item->filterText, "'alpha'");
-  EXPECT_EQ(xsmp::applyTextEdits(*document,
-                                 {std::get<::lsp::TextEdit>(*item->textEdit)}),
+  EXPECT_EQ(cursiv::test::applyEdits(
+                *document, {&std::get<cursiv::TextEdit>(*item->textEdit), 1}),
             "project 'P'\ndependency 'alpha'");
 }
 
@@ -256,7 +248,7 @@ TEST(XsmpprojectCompletionProvider, RootAndSourceSnippetPriorities) {
   for (const auto& [text, label] :
        std::array<std::pair<std::string_view, std::string_view>, 2>{
            {{"<|>", "Project"}, {"project 'P'\n<|>", "Source"}}}) {
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpproject"),
         cursiv::test::ExpectedCompletionCallback{
             .text = std::string(text),
@@ -270,8 +262,7 @@ TEST(XsmpprojectCompletionProvider, RootAndSourceSnippetPriorities) {
                   EXPECT_EQ(item->filterText, label);
                   EXPECT_EQ(item->sortText, "3000_" + std::string(label));
                 },
-            .parseOptions = xsmp::documentAt("file:///p/xsmp.project"),
-            .disposeAfterCheck = true});
+            .parseOptions = xsmp::documentAt("file:///p/xsmp.project")});
   }
 }
 
@@ -289,21 +280,22 @@ TEST(XsmpprojectCompletionProvider,
   (void)xsmp::parse(world, "xsmpproject",
                     "project 'cycle'\ndependency 'mission'\n",
                     "file:///cycle/xsmp.project");
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpproject"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "project 'mission'\nprofile 'sdk'\ntool 'smp'\n<|>",
           .assertion =
               [](const auto& list) {
-                EXPECT_TRUE(xsmp::hasLabel(list, "tool 'python'"));
-                EXPECT_TRUE(xsmp::hasLabel(list, "dependency 'foundation'"));
-                EXPECT_FALSE(xsmp::hasLabel(list, "profile 'sdk'"));
-                EXPECT_FALSE(xsmp::hasLabel(list, "tool 'smp'"));
-                EXPECT_FALSE(xsmp::hasLabel(list, "dependency 'cycle'"));
-                EXPECT_FALSE(xsmp::hasLabel(list, "dependency 'mission'"));
+                EXPECT_TRUE(cursiv::test::offers(list, "tool 'python'"));
+                EXPECT_TRUE(
+                    cursiv::test::offers(list, "dependency 'foundation'"));
+                EXPECT_FALSE(cursiv::test::offers(list, "profile 'sdk'"));
+                EXPECT_FALSE(cursiv::test::offers(list, "tool 'smp'"));
+                EXPECT_FALSE(cursiv::test::offers(list, "dependency 'cycle'"));
+                EXPECT_FALSE(
+                    cursiv::test::offers(list, "dependency 'mission'"));
               },
-          .parseOptions = xsmp::documentAt("file:///mission/xsmp.project"),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt("file:///mission/xsmp.project")});
 }
 
 TEST(XsmpprojectCompletionProvider,
@@ -324,7 +316,7 @@ TEST(XsmpprojectCompletionProvider,
   world.shared().contributionRegistry = registry;
   (void)xsmp::parse(world, "xsmpproject", "tool 'ghost'",
                     "file:///ghost.xsmptool");
-  (void)cursiv::test::expectCompletion(
+  cursiv::test::expectCompletion(
       world.language("xsmpproject"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "<|>",
@@ -336,20 +328,19 @@ TEST(XsmpprojectCompletionProvider,
                     });
                 ASSERT_NE(item, list.items.end());
                 EXPECT_EQ(item->insertText, "tool '${1:preferred}'");
-                EXPECT_FALSE(xsmp::hasLabel(list, "tool"));
+                EXPECT_FALSE(cursiv::test::offers(list, "tool"));
               },
-          .parseOptions = xsmp::documentAt("file:///root.xsmptool"),
-          .disposeAfterCheck = true});
-  (void)cursiv::test::expectCompletion(
+          .parseOptions = xsmp::documentAt("file:///root.xsmptool")});
+  cursiv::test::expectCompletion(
       world.language("xsmpproject"),
       cursiv::test::ExpectedCompletionCallback{
           .text = "project 'Demo'\ntool 'legacy'\n<|>",
           .assertion =
               [](const auto& list) {
-                EXPECT_TRUE(xsmp::hasLabel(list, "Source"));
-                EXPECT_FALSE(xsmp::hasLabel(list, "tool 'preferred'"));
-                EXPECT_FALSE(xsmp::hasLabel(list, "tool 'legacy'"));
-                EXPECT_FALSE(xsmp::hasLabel(list, "tool 'ghost'"));
+                EXPECT_TRUE(cursiv::test::offers(list, "Source"));
+                EXPECT_FALSE(cursiv::test::offers(list, "tool 'preferred'"));
+                EXPECT_FALSE(cursiv::test::offers(list, "tool 'legacy'"));
+                EXPECT_FALSE(cursiv::test::offers(list, "tool 'ghost'"));
                 const auto item =
                     std::ranges::find_if(list.items, [](const auto& candidate) {
                       return candidate.label == "tool 'alpha'";
@@ -357,20 +348,20 @@ TEST(XsmpprojectCompletionProvider,
                 ASSERT_NE(item, list.items.end());
                 ASSERT_TRUE(item->documentation);
                 EXPECT_EQ(
-                    std::get<::lsp::MarkupContent>(*item->documentation).value,
+                    std::get<cursiv::lsp::MarkupContent>(*item->documentation)
+                        .value,
                     "Enable the installed XSMP tool `alpha`.\n\nAlpha "
                     "support.");
               },
-          .parseOptions = xsmp::documentAt("file:///demo/xsmp.project"),
-          .disposeAfterCheck = true});
+          .parseOptions = xsmp::documentAt("file:///demo/xsmp.project")});
 }
 
 TEST(XsmpprojectCompletionProvider, ContractCases) {
   using namespace xsmp;
-  const auto fixture =
-      ::lsp::json::parse(readText(std::filesystem::path(XSMP_FIXTURES_DIR)
-                                  / "lsp/project-completion-contracts.json"));
-  for (const auto& entry : fixture.object().get("cases").array()) {
+  const auto fixture = cursiv::JsonValue::parse(
+      readText(std::filesystem::path(XSMP_FIXTURES_DIR)
+               / "lsp/project-completion-contracts.json"));
+  for (const auto& entry : fixture.object().at("cases").array()) {
     const auto& record = entry.object();
     SCOPED_TRACE(stringAt(record, "name"));
     auto world = xsmp::xsmpprojectWorkspace();
@@ -388,34 +379,33 @@ TEST(XsmpprojectCompletionProvider, ContractCases) {
       registry->add(std::move(contribution));
     }
     world.shared().contributionRegistry = registry;
-    for (const auto& background : record.get("documents").array())
+    for (const auto& background : record.at("documents").array())
       (void)xsmp::parse(world, "xsmpproject",
                         stringAt(background.object(), "text"),
                         stringAt(background.object(), "uri"));
     const auto uri = stringAt(record, "uri");
-    ::lsp::CompletionList list;
+    cursiv::lsp::CompletionList list;
     std::shared_ptr<cursiv::Document> document;
-    (void)cursiv::test::expectCompletion(
+    cursiv::test::expectCompletion(
         world.language("xsmpproject"),
         cursiv::test::ExpectedCompletionCallback{
             .text = stringAt(record, "text"),
             .assertion =
-                [&](const ::lsp::CompletionList& answer) {
+                [&](const cursiv::lsp::CompletionList& answer) {
                   list = answer;
                   document = world.shared().documents->getDocument(uri);
                 },
-            .parseOptions = xsmp::documentAt(uri),
-            .disposeAfterCheck = true});
+            .parseOptions = xsmp::documentAt(uri)});
     ASSERT_TRUE(document);
-    for (const auto& item : record.get("assertions").array()) {
+    for (const auto& item : record.at("assertions").array()) {
       const auto& assertion = item.object();
       const auto label = stringAt(assertion, "label"),
                  kind = stringAt(assertion, "kind");
       SCOPED_TRACE(kind + ": " + label);
       if (kind == "present")
-        EXPECT_TRUE(xsmp::hasLabel(list, label));
+        EXPECT_TRUE(cursiv::test::offers(list, label));
       else if (kind == "absent")
-        EXPECT_FALSE(xsmp::hasLabel(list, label));
+        EXPECT_FALSE(cursiv::test::offers(list, label));
       else if (kind == "insertContains") {
         const auto completion = std::ranges::find_if(
             list.items,
