@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.30)
 project(xsmp VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 include(FetchContent)
 # Cursiv is downloaded from its main branch. To build against a local copy of
