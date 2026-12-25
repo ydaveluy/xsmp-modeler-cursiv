@@ -1344,6 +1344,28 @@ TEST(ProjectManager, OwnershipFollowsSourcesAndProjects) {
   EXPECT_EQ(manager.getProject(*c), nullptr);
 }
 
+// The caches hold nodes of the projects: a tree that goes leaves them at once,
+// and the new one is found even when it is built last.
+TEST(ProjectManager, AProjectIsForgottenAsItsTreeGoes) {
+  Edits fx;
+  auto project = fx.add("file:///w/a/xsmp.project", projectNamed("a"));
+  auto catalogue = fx.add("file:///w/a/src/a.xsmpcat", "catalogue A\n");
+  fx.build({project, catalogue}, /*validate=*/true);
+  auto& manager = *fx.ws.shared().projectManager;
+  ASSERT_EQ(manager.getProjects().size(), 1);
+
+  fx.ws.shared().documentBuilder->resetToState(*project,
+                                               cursiv::DocumentState::Changed);
+  EXPECT_TRUE(manager.getProjects().empty());
+  EXPECT_EQ(manager.getProject(*catalogue), nullptr);
+
+  fx.build({catalogue}, /*validate=*/true);
+  EXPECT_EQ(manager.getProject(*catalogue), nullptr);
+  fx.build({project}, /*validate=*/true);
+  EXPECT_EQ(manager.getProject(*catalogue), manager.getProjectByName("a"));
+  EXPECT_NE(manager.getProject(*catalogue), nullptr);
+}
+
 // The names of documents, services and projects are unique across the
 // workspace, whatever each project sees.
 TEST(ProjectManager, UniqueNamesReachOtherProjects) {

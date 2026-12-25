@@ -107,15 +107,15 @@ class ProjectManager final : public cursiv::DefaultSharedCoreService {
   // A deleted document has left the store when this hears of it, and any kind
   // of document may be gone: every modeling document but the built-ins relinks
   // in the same update. An edit reaches the others through the index manager.
-  void onUpdate(std::span<const std::string_view> changed,
-                std::span<const std::string_view> deleted);
+  void onUpdate(std::span<const std::string_view> deleted);
 
-  void onContentIndexed();
+  void onReset(const cursiv::Document& document, cursiv::DocumentState state);
+
+  void onContentIndexed(std::span<cursiv::Document* const> documents);
 
   // The caches below read the projects and which documents exist, so an edit of
-  // anything else leaves them right. They are emptied when an update changes
-  // those, and again once every document of that update is parsed: a project
-  // not parsed yet would give a wrong answer.
+  // anything else leaves them right. They hold nodes: they are emptied as the
+  // tree of a project goes, and again once its new one is read.
   cursiv::SimpleCache<std::vector<const Project*>> _projects;
   cursiv::SimpleCache<cursiv::DocumentId, const Project*> _projectCache;
 
@@ -126,9 +126,8 @@ class ProjectManager final : public cursiv::DefaultSharedCoreService {
       _visibleCache;
 
   std::size_t _documentCount = 0;
-  bool _clearWhenParsed = false;
 
-  std::array<cursiv::Subscription, 2> _subscriptions;
+  std::array<cursiv::Subscription, 3> _subscriptions;
 };
 
 }  // namespace xsmp

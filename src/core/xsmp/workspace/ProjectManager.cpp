@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 #include <xsmp/SharedCoreServices.hpp>
+#include <xsmp/XsmpprojectCoreServices.hpp>
 #include <xsmp/utils/TreeUtils.hpp>
 #include <xsmp/workspace/ProjectManager.hpp>
 #include <xsmp/workspace/SourceUri.hpp>
@@ -22,23 +23,13 @@ namespace xsmp {
 
 namespace {
 
-// True for the URI of an `xsmp.project`, `.xsmpprofile` or `.xsmptool`
-// document: the three kinds whose edits can change a catalogue's visible
-// document set through `dependency` and `source`, even though a catalogue never
-// holds a direct AST reference to any of them.
-bool isProjectGraphUri(std::string_view uri) {
-  const auto extension = cursiv::uriExtension(uri);
-  return cursiv::uriFileName(uri) == "xsmp.project"
-         || extension == ".xsmpprofile" || extension == ".xsmptool";
-}
-
-// The name tells for a document with no tree yet.
+// True for an `xsmp.project`, `.xsmpprofile` or `.xsmptool` document: the three
+// kinds whose edits can change a catalogue's visible document set through
+// `dependency` and `source`, even though a catalogue never holds a direct AST
+// reference to any of them.
 bool isProjectGraphDocument(const cursiv::Document& document) {
-  const auto* root = document.parseResult.value;
-  return isProjectGraphUri(document.uri)
-         || cursiv::ast_cast<const Project>(root) != nullptr
-         || cursiv::ast_cast<const Profile>(root) != nullptr
-         || cursiv::ast_cast<const Tool>(root) != nullptr;
+  return dynamic_cast<const XsmpprojectCoreServices*>(document.language)
+         != nullptr;
 }
 
 // An edit revalidates the documents that read the edited one:
@@ -232,11 +223,16 @@ ProjectManager::ProjectManager(cursiv::SharedCoreServices& shared)
   // Replaces the default index manager, so project visibility drives relinking.
   shared.indexManager = std::make_unique<XsmpIndexManager>(shared, *this);
   _subscriptions = {
+      shared.documentBuilder->onReset([this](const auto& document, auto state) {
+        onReset(document, state);
+      }),
       shared.documentBuilder->onUpdate(
-          [this](auto changed, auto deleted) { onUpdate(changed, deleted); }),
+          [this](auto, auto deleted) { onUpdate(deleted); }),
       shared.documentBuilder->onBuildPhase(
           cursiv::DocumentState::IndexedContent,
-          [this](auto, const auto&) { onContentIndexed(); })};
+          [this](auto documents, const auto&) {
+            onContentIndexed(documents);
+          })};
 }
 
 void ProjectManager::clearCaches() {
@@ -255,19 +251,25 @@ void ProjectManager::contributionsChanged() {
           *document, cursiv::DocumentState::ComputedScopes);
 }
 
-void ProjectManager::onContentIndexed() {
-  if (!_clearWhenParsed) return;
-  _clearWhenParsed = false;
-  clearCaches();
+void ProjectManager::onReset(const cursiv::Document& document,
+                             cursiv::DocumentState state) {
+  if (state == cursiv::DocumentState::Changed
+      && isProjectGraphDocument(document))
+    clearCaches();
 }
 
-void ProjectManager::onUpdate(std::span<const std::string_view> changed,
-                              std::span<const std::string_view> deleted) {
+void ProjectManager::onContentIndexed(
+    std::span<cursiv::Document* const> documents) {
+  if (std::ranges::any_of(documents, [](const auto* document) {
+        return isProjectGraphDocument(*document);
+      }))
+    clearCaches();
+}
+
+void ProjectManager::onUpdate(std::span<const std::string_view> deleted) {
   const auto documentCount = shared.documents->size();
-  if (documentCount != _documentCount || !deleted.empty()
-      || std::ranges::any_of(changed, isProjectGraphUri)) {
+  if (documentCount != _documentCount || !deleted.empty()) {
     _documentCount = documentCount;
-    _clearWhenParsed = true;
     clearCaches();
   }
   if (deleted.empty()) return;
