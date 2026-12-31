@@ -102,11 +102,9 @@ inline std::shared_ptr<cursiv::Document> parse(TestWorkspace& world,
       return document;
     }
   }
-  cursiv::test::ParseHelperOptions options;
-  options.documentUri = std::move(uri);
-  options.validation = false;
-  return cursiv::test::parseHelper(world.language(id), std::move(text),
-                                   options);
+  return cursiv::test::parseHelper(
+      world.language(id), std::move(text),
+      {.build = {.validation = false}, .documentUri = std::move(uri)});
 }
 
 // What a method the protocol does not define answers.
@@ -144,9 +142,7 @@ struct MarkedDocument {
 
 // The options of a test document that has this URI.
 inline cursiv::test::ParseHelperOptions documentAt(std::string uri) {
-  cursiv::test::ParseHelperOptions options;
-  options.documentUri = std::move(uri);
-  return options;
+  return {.documentUri = std::move(uri)};
 }
 
 // A document of `text`, and the position of its caret marker `<|>`, for a
